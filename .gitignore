@@ -15,6 +15,7 @@ cache/
 # Ignoramos todos los ficheros de datos pesados y capas vivas
 *.parquet
 *.csv
+*.graphml
 data/silver/
 data/gold/
 data/predictions/
@@ -24,8 +25,8 @@ data/raw/*
 !data/raw/historical/
 !data/raw/historical/*.parquet
 
-# Permitimos subir las carpetas vacías de los snapshots de ML y su .gitkeep
-!data/gold_snapshot_ml_20261122/
+# Bloqueamos TODO el contenido del snapshot de ML excepto su .gitkeep
+data/gold_snapshot_ml_20261122/*
 !data/gold_snapshot_ml_20261122/.gitkeep
 
 # ==============================================================================
@@ -35,9 +36,11 @@ data/raw/*
 *.pkl
 
 # ==============================================================================
-# 4. DOCUMENTACIÓN COMPILADA Y ARCHIVOS AUXILIARES DEL PROYECTO
+# 4. DOCUMENTACIÓN COMPILADA, LOGS Y ARCHIVOS AUXILIARES DEL PROYECTO
 # ==============================================================================
 *.pdf
+*.log
+logs/
 material/
 data_EDA/
 notebooks/BBDD/

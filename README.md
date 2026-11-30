@@ -1,6 +1,6 @@
 # TFM_DataScience — SmartRebalance ZGZ
 
-**SmartRebalance ZGZ** es un sistema analítico y predictivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze → Silver → Gold*), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación para anticipar vaciados y llenados, y la preparación de entradas para la futura optimización logística de la flota de rebalanceo (6 furgonetas de 22 plazas en operación 24 horas).
+**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación para anticipar vaciados y llenados, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$ y la preparación de entradas para la optimización logística de la flota de rebalanceo (6 furgonetas de 22 plazas en operación 24 horas).
 
 ---
 
@@ -15,10 +15,10 @@ TFM/
 ├── data/                 # Capas Medallón (raw, silver, gold), predicciones y snapshots congelados
 ├── docs/                 # Documentación técnica y memoria de entregas del TFM
 ├── models/               # Modelos entrenados (locales) y metadatos versionados (metadata.json + SHA-256)
-├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP y análisis de saturación
+├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP, saturación y agente LLM
 ├── scripts/              # Orquestadores ejecutables (ETL, entrenamiento e inferencia batch)
 ├── src/                  # Código fuente empaquetado del proyecto (etl/ y modeling/)
-├── .env                  # Variables de entorno locales (BIZI_API_KEY, ignorado en Git)
+├── .env                  # Variables de entorno locales (BIZI_API_KEY y GEMINI_API_KEY, ignorado en Git)
 ├── .gitignore            # Exclusiones de control de versiones (binarios, datos vivos, caché)
 ├── CHANGELOG.md          # Registro cronológico de versiones y cambios
 ├── CONTRIBUTING.md       # Guía y convenciones de contribución al repositorio
@@ -71,7 +71,7 @@ pip install -e ".[notebooks]"
 
 Los flujos de datos, entrenamiento e inferencia están desacoplados y se ejecutan desde la raíz del proyecto (`TFM/`):
 
-### 1. Pipeline ETL (*Bronze → Silver → Gold*)
+### 1. Pipeline ETL (*Bronze -> Silver -> Gold*)
 Regenera las capas `data/silver/` y `data/gold/` a partir del histórico local y la API de DatosBizi:
 ```bash
 python scripts/main_BBDD.py
@@ -99,9 +99,11 @@ smartrebalance-predict --latest-only
 
 ## Configuración de Credenciales y Entorno (`.env`)
 
-Para realizar descargas en vivo de datasets extensos (como el histórico macro en CSV de `/api/history`) o ejecutar peticiones masivas, la API de DatosBizi requiere autenticación mediante una cabecera `x-api-key`.
+El proyecto requiere claves de API locales para la descarga en vivo desde DatosBizi (`BIZI_API_KEY`) y para la ejecución del agente autónomo de regulación de $\tau_{\text{mode}}$ basado en Google Gemini (`GEMINI_API_KEY`).
 
-### Pasos para obtener la clave de API (`BIZI_API_KEY`):
+### Pasos para obtener la clave de API de DatosBizi (`BIZI_API_KEY`):
+
+Para realizar descargas en vivo de datasets extensos (como el histórico macro en CSV de `/api/history`) o ejecutar peticiones masivas, la API de DatosBizi requiere autenticación mediante una cabecera `x-api-key`.
 
 1. **Acceder a la sección de desarrolladores:**  
    Abre el navegador y dirígete al apartado de la API: [datosbizi.com/developers#register-api](https://datosbizi.com/developers#register-api).
@@ -120,14 +122,32 @@ Para realizar descargas en vivo de datasets extensos (como el histórico macro e
 5. **Copiar la clave:**  
    Copia la API Key alfanumérica resultante que se mostrará en pantalla.
 
+### Pasos para obtener la clave de API de Google Gemini (`GEMINI_API_KEY`):
+
+El agente autónomo encargado de regular el parámetro $\tau_{\text{mode}}$ (`notebooks/agente_tau.ipynb`) utiliza los modelos de Google Gemini (`gemini-3.5-flash-lite` y `gemini-3.5-flash` como respaldo), por lo que requiere una clave de API de Google AI Studio.
+
+1. **Acceder a Google AI Studio:**  
+   Abre el navegador y dirígete al panel de claves de API: [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey).
+
+2. **Autenticación con Google:**  
+   Inicia sesión con tu cuenta de Google y acepta los términos del servicio si es tu primera vez en la plataforma.
+
+3. **Generar la clave de API:**  
+   Haz clic en el botón **"Create API key"** (*Crear clave de API*). Si el sistema te lo solicita, selecciona un proyecto existente de Google Cloud o elige la opción para crear uno nuevo automáticamente.
+
+4. **Copiar la clave:**  
+   Copia la clave alfanumérica generada que aparecerá en pantalla y guárdala en un lugar seguro.
+
 ### Configuración del archivo local `.env`:
 
-Crea o edita un archivo llamado `.env` ubicado en la raíz del proyecto (`TFM/.env`) y añade tu clave con la siguiente sintaxis:
+Crea o edita un archivo llamado `.env` ubicado en la raíz del proyecto (`TFM/.env`) y añade tus claves con la siguiente sintaxis:
 
 ```env
-BIZI_API_KEY=tu_clave_api_aqui
+BIZI_API_KEY=tu_clave_datosbizi_aqui
+GEMINI_API_KEY=tu_clave_gemini_aqui
 ```
 
 > **Nota de Seguridad e Integridad:**
 > * El archivo `.env` se encuentra ignorado en `.gitignore` para evitar que las credenciales personales se suban al repositorio remoto.
-> * Si ejecutas el proyecto sin una clave configurada, el pipeline utilizará el **modo de ejecución offline**, cargando los archivos locales previamente descargados en la carpeta `data/raw/` sin interrumpir el funcionamiento.
+> * Si ejecutas el pipeline ETL sin `BIZI_API_KEY`, el sistema utilizará el **modo de ejecución offline**, cargando los archivos locales previamente descargados en la carpeta `data/raw/` sin interrumpir el funcionamiento.
+> * La clave `GEMINI_API_KEY` es necesaria para ejecutar el agente LLM de regulación de $\tau_{\text{mode}}$; en caso de fallo de conectividad o cuota durante la operación, el grafo cuenta con un **fallback determinista** para no bloquear el cálculo de rutas.

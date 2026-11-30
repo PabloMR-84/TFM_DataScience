@@ -2,19 +2,24 @@
 scripts/main_BBDD.py
 --------------------
 Orquestador principal del pipeline ETL / Arquitectura Medallón (SmartRebalance ZGZ).
-Ejecuta la confirmación de regeneración limpia de Silver y Gold, la ingesta en Bronze
-(con control independiente para caché local de la API [U/r] y actualización del
-histórico desde GitHub [s/N]), las transformaciones y validaciones de rango en Silver,
-el modelado dimensional unificado en Gold (con diagnóstico explícito de Cold Start y
-prevención estricta de fuga temporal en rankings, patrones y contexto diario) y los
-controles de cardinalidad y cobertura operativa de capturas.
+Ejecuta la confirmación de regeneración limpia de Silver y Gold (preservando la
+caché estática de la matriz viaria salvo recálculo explícito), la ingesta en Bronze
+(con control independiente para caché local de la API [U/r], actualización del
+histórico desde GitHub [s/N] y grafo viario OSMnx), las transformaciones y
+validaciones de rango en Silver, el modelado dimensional unificado en Gold (con
+diagnóstico explícito de Cold Start, matriz de distancias viarias OD y prevención
+estricta de fuga temporal en rankings, patrones y contexto diario) y los controles
+de cardinalidad y cobertura operativa de capturas.
 """
 
 from typing import Optional
 
 from etl.io import (
+    ROUTING_CACHE_FILES,
     confirm_and_reset_output_dirs,
     fetch_all_raw_data,
+    get_road_network_raw,
+    resolve_routing_matrix_mode,
     sync_historical_from_github,
     load_historical_parquets,
     save_silver_df,
@@ -27,11 +32,13 @@ from etl.cleaning import (
     clean_patterns,
     clean_history,
     clean_historical_snapshots,
+    clean_road_network_nodes,
 )
 from etl.models_gold import (
     build_dim_stations,
     build_dim_patterns,
     build_dim_calendar,
+    build_dim_station_distances,
     build_fact_snapshots,
     build_gold_dataset,
 )
@@ -46,6 +53,8 @@ def main(
     force_download: Optional[bool] = None,
     sync_github: Optional[bool] = None,
     remote_branch: str = "origin/main",
+    rebuild_routing_matrix: Optional[bool] = None,
+    force_download_graph: bool = False,
 ) -> None:
     print("=" * 70)
     print("INICIANDO PIPELINE MODULAR SMARTREBALANCE ZGZ (BRONZE - SILVER - GOLD)")
@@ -54,7 +63,10 @@ def main(
     # ==========================================================================
     # 0. CONFIRMACIÓN Y LIMPIEZA DE ARCHIVOS PREVIOS (SILVER Y GOLD)
     # ==========================================================================
-    confirm_and_reset_output_dirs(auto_confirm=auto_confirm)
+    confirm_and_reset_output_dirs(
+        auto_confirm=auto_confirm,
+        preserve_files=ROUTING_CACHE_FILES,
+    )
 
     # ==========================================================================
     # 1. INGESTA CAPA BRONZE (API + HISTÓRICO PARQUET GITHUB)
@@ -111,9 +123,30 @@ def main(
     )
 
     # ==========================================================================
-    # 4. AUDITORÍA DE COBERTURA OPERATIVA DEL SCHEDULER
+    # 4. RED VIARIA DE ZARAGOZA Y MATRIZ DE DISTANCIAS OD (OPCIONAL / CACHEADA)
     # ==========================================================================
-    print("\n--- 4. Auditoría de Cobertura del Scheduler ---")
+    print("\n--- 4. Red Viaria de Zaragoza y Matriz de Distancias OD ---")
+    should_rebuild_routing = resolve_routing_matrix_mode(
+        rebuild_routing_matrix=rebuild_routing_matrix
+    )
+    if should_rebuild_routing:
+        road_graph = get_road_network_raw(replace_file=force_download_graph)
+        df_road_nodes_silver = clean_road_network_nodes(df_stations_silver, road_graph)
+        save_silver_df(df_road_nodes_silver, "road_network_nodes_silver.parquet")
+        print(
+            f" [OK] Nodos viarios mapeados en Silver ({len(df_road_nodes_silver)} estaciones)."
+        )
+
+        df_dim_station_distances = build_dim_station_distances(
+            df_road_nodes_silver=df_road_nodes_silver,
+            road_graph=road_graph,
+        )
+        save_gold_df(df_dim_station_distances, "dim_station_distances.parquet")
+
+    # ==========================================================================
+    # 5. AUDITORÍA DE COBERTURA OPERATIVA DEL SCHEDULER
+    # ==========================================================================
+    print("\n--- 5. Auditoría de Cobertura del Scheduler ---")
     if not df_fact_snapshots.empty:
         df_cobertura = evaluar_cobertura_scheduler(
             df_snapshots=df_fact_snapshots,
@@ -127,7 +160,7 @@ def main(
         save_gold_df(df_cobertura, "coverage_report.csv")
 
     # ==========================================================================
-    # 5. PERSISTENCIA FINAL EN CAPA GOLD
+    # 6. PERSISTENCIA FINAL EN CAPA GOLD
     # ==========================================================================
     save_gold_df(df_dim_stations, "dim_stations.parquet")
     save_gold_df(df_dim_patterns, "dim_patterns.parquet")
