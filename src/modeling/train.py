@@ -34,6 +34,7 @@ from sklearn.metrics import (
 )
 
 from modeling.features import (
+    FREQ_MINUTES,
     HORIZONS_HOURS,
     OCCUPANCY_HIGH_THRESHOLD,
     OCCUPANCY_LOW_THRESHOLD,
@@ -175,10 +176,13 @@ def temporal_split_with_embargo(
     horizons: list[int] = HORIZONS_HOURS,
     train_ratio: float = 0.70,
     val_ratio: float = 0.15,
+    target_tolerance_minutes: int = FREQ_MINUTES,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Aplica una partición cronológica estricta (Train / Val / Test) sobre marcas
-    temporales completas con ventana de embargo igual al horizonte máximo.
+    temporales completas con ventana de embargo igual al horizonte máximo más la
+    tolerancia de emparejamiento del target (max(horizons) + target_tolerance_minutes),
+    evitando que las lecturas en frontera crucen al bloque siguiente por merge_asof.
     """
     target_cols = [f"target_occ_{h}h" for h in horizons]
     df_clean = (
@@ -190,7 +194,7 @@ def temporal_split_with_embargo(
     unique_ts = np.sort(df_clean["timestamp"].unique())
     n_ts = len(unique_ts)
 
-    embargo = pd.Timedelta(hours=max(horizons))
+    embargo = pd.Timedelta(hours=max(horizons), minutes=target_tolerance_minutes)
     train_cutoff_ts = pd.Timestamp(unique_ts[int(n_ts * train_ratio)])
     val_cutoff_ts = pd.Timestamp(unique_ts[int(n_ts * (train_ratio + val_ratio))])
 
@@ -288,11 +292,25 @@ def train_and_save_models(
     df_calendar = pd.read_parquet(path_dim_calendar)
 
     df_obs = prepare_observed_base(df_gold, df_stations)
-    df_targets = add_multihorizon_targets(df_obs, horizons=horizons)
+    df_targets = add_multihorizon_targets(
+        df_obs,
+        horizons=horizons,
+        tolerance_minutes=FREQ_MINUTES,
+    )
     df_features = build_feature_matrix(df_targets, horizons=horizons, df_cal=df_calendar)
 
-    logger.info("Aplicando partición cronológica estricta con embargo de %dh...", max(horizons))
-    df_train, df_val, df_test = temporal_split_with_embargo(df_features, horizons=horizons)
+    embargo_minutes = int(max(horizons) * 60 + FREQ_MINUTES)
+    logger.info(
+        "Aplicando partición cronológica estricta con embargo de %dh %dmin (%d min)...",
+        max(horizons),
+        FREQ_MINUTES,
+        embargo_minutes,
+    )
+    df_train, df_val, df_test = temporal_split_with_embargo(
+        df_features,
+        horizons=horizons,
+        target_tolerance_minutes=FREQ_MINUTES,
+    )
     logger.info(
         "Particiones -> Train: %d | Val: %d | Test: %d",
         len(df_train),
@@ -408,6 +426,7 @@ def train_and_save_models(
             "min_timestamp": str(df_obs["timestamp"].min()),
             "max_timestamp": str(df_obs["timestamp"].max()),
             "n_stations": int(df_obs["station_id"].nunique()),
+            "embargo_minutes": embargo_minutes,
             "train_rows": int(len(df_train)),
             "val_rows": int(len(df_val)),
             "test_rows": int(len(df_test)),
