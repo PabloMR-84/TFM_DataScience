@@ -8,6 +8,15 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-30
+
+### Added
+- **Auditoría y prueba de sensibilidad del embargo (`notebooks/modelado_predictivo.ipynb`):** Incorporación de la Sección 13 (Adenda metodológica) para auditar el posible cruce de frontera derivado de la tolerancia de $+10\text{ min}$ de `merge_asof` en la construcción de *targets*, verificando `0` filas en riesgo sobre el *snapshot* de 23 días (`margen real ≈ 3 h 20 min`), invarianza total de las particiones (`Diferencia = 0` registros) y estabilidad íntegra de métricas en *Test*.
+
+### Changed
+- **Ampliación de la ventana de embargo a $3\text{ h } 10\text{ min}$ (`src/modeling/train.py`):** Aumento del margen entre particiones en `temporal_split_with_embargo()` de $3\text{ h}$ (`180 min`) a $3\text{ h } 10\text{ min}$ (`190 min`, parametrizado con `target_tolerance_minutes=FREQ_MINUTES`) y acoplamiento explícito con `tolerance_minutes=FREQ_MINUTES` en `add_multihorizon_targets()` para evitar fugas de datos en frontera en futuros reentrenamientos. Se registra además `embargo_minutes` en `dataset_summary` dentro de `metadata.json` y `training_history.jsonl`.
+
+
 ## [0.3.3] - 2026-11-25
 
 ### Added
