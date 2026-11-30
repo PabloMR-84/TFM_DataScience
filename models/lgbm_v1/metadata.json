@@ -1,8 +1,8 @@
 {
-  "run_id": "20261125T171029Z",
+  "run_id": "20261130T104059Z",
   "model_family": "LightGBMRegressor",
-  "trained_at_utc": "2026-11-25T17:10:29.563012+00:00",
-  "total_duration_sec": 167.95,
+  "trained_at_utc": "2026-11-30T10:40:59.676105+00:00",
+  "total_duration_sec": 137.8,
   "random_state": 42,
   "horizons_hours": [
     1,
@@ -31,6 +31,7 @@
     "min_timestamp": "2026-10-31 13:07:58+01:00",
     "max_timestamp": "2026-11-22 17:29:59+01:00",
     "n_stations": 276,
+    "embargo_minutes": 190,
     "train_rows": 531458,
     "val_rows": 109848,
     "test_rows": 114816
@@ -353,7 +354,7 @@
   "metrics": {
     "1h": {
       "best_iteration": 1000,
-      "train_time_sec": 40.46,
+      "train_time_sec": 28.23,
       "validation": {
         "mae": 0.0903,
         "rmse": 0.1304,
@@ -393,7 +394,7 @@
     },
     "2h": {
       "best_iteration": 998,
-      "train_time_sec": 43.74,
+      "train_time_sec": 30.42,
       "validation": {
         "mae": 0.112,
         "rmse": 0.1544,
@@ -433,7 +434,7 @@
     },
     "3h": {
       "best_iteration": 1000,
-      "train_time_sec": 32.35,
+      "train_time_sec": 29.62,
       "validation": {
         "mae": 0.1231,
         "rmse": 0.1651,

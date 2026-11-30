@@ -8,6 +8,22 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
+### Added
+- **Prototipado y validación del motor de optimización de rutas (`notebooks/optimizacion_rutas.ipynb`):** Formulación y resolución del problema CVRPPD con nodos opcionales (*Drop Penalty*) mediante Google OR-Tools sobre la matriz viaria real de Zaragoza (`dim_station_distances.parquet`) y las restricciones reales de flota (`6` furgonetas, `22` plazas, ciclos cerrados de `90 min`). Incluye auditoría de estaciones *offline*, criticidad histórica causal *anti-leakage*, análisis de sensibilidad de $\tau_{\text{mode}}$ con simulación contrafactual a `+1h`/`+2h`, integración *end-to-end* con `src/agent/` (detección autónoma de rachas de cierzo $> 50\text{ km/h}$) y visualización calle a calle en Folium.
+- **Ingesta con caché del grafo viario de Zaragoza (`src/etl/io.py`):** Incorporación de `get_road_network_raw()` (descarga y caché local en `data/raw/zaragoza_drive.graphml` mediante OSMnx) y `resolve_routing_matrix_mode()` para decidir de forma interactiva o programática si se recalcula la matriz origen-destino con Dijkstra.
+- **Prototipado y validación del agente autónomo de $\tau_{\text{mode}}$ (`notebooks/agente_tau.ipynb`):** Diseño y validación experimental del agente LLM encargado de regular $\tau_{\text{mode}} \in [0, 1]$ (cubriendo el punto ciego meteorológico de LightGBM y colapsos críticos de red), incluyendo contrato estructurado con Pydantic, inyección de escenarios sintéticos (`SIMULATION_OVERRIDE`) y batería de pruebas reales y de resiliencia (caída de Open-Meteo y caída total del LLM).
+- **Paquete de producción del agente LLM (`src/agent/` y `scripts/test_agente.py`):** Implementación modular y desacoplada del agente autónomo con LangGraph y Google Gemini (`gemini-3.5-flash-lite` con respaldo `gemini-3.5-flash`):
+  - `src/agent/schemas.py`: Contrato estructurado `DecisionTau`, diccionario de códigos meteorológicos `WMO_CODES` y `SYSTEM_PROMPT_TAU`.
+  - `src/agent/tools.py`: Herramientas `@tool` (`consultar_estado_red_bizi` sobre el Parquet de predicciones y `consultar_meteorologia_zaragoza` sobre Open-Meteo Forecast/Archive).
+  - `src/agent/graph.py`: Grafo `StateGraph` (`build_tau_agent()`, `decidir_tau()`), red de seguridad determinista (`calcular_fallback_determinista()`) y registro LLMOps en JSON Lines (`logs/agent_decisions.jsonl`).
+  - `src/agent/cli.py` y `src/agent/__init__.py`: Punto de entrada CLI y exportaciones públicas del paquete.
+
+### Changed
+- **Integración completa de `dim_station_distances.parquet` en el orquestador ETL (`scripts/main_BBDD.py`, `src/etl/io.py`):** Conexión de `clean_road_network_nodes()` (Silver: `road_network_nodes_silver.parquet`) y `build_dim_station_distances()` (Gold: `dim_station_distances.parquet`), ampliando `confirm_and_reset_output_dirs()` con `preserve_files` (`ROUTING_CACHE_FILES`) para reutilizar la matriz viaria ya calculada en ejecuciones posteriores sin penalizar los tiempos diarios del pipeline.
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `requirements.txt`, `README.md`, `notebooks/README.md`, `src/README.md`, `.gitignore`):** Actualización a versión `0.4.1`, incorporación de dependencias del agente (`pydantic`, `langchain-core`, `langchain-google-genai`, `langgraph`) y del optimizador en `[notebooks]` (`ortools`, `folium`), registro del comando CLI `smartrebalance-agent`, actualización de guías de `notebooks/` y `src/` y blindaje de `.gitignore` (`logs/`, `*.log`, `*.graphml` y exclusión total del contenido de `data/gold_snapshot_ml_20261122/` salvo `.gitkeep`).
+
 ## [0.3.4] - 2026-11-30
 
 ### Added

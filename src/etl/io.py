@@ -2,20 +2,23 @@
 src/etl/io.py
 --------------
 Módulo de entrada y salida de datos (I/O).
-Gestiona la limpieza previa de carpetas de salida (Silver y Gold), la descarga e
-ingesta desde la API (Capa Bronze) con control interactivo en bloque, la
-sincronización independiente del histórico Parquet desde GitHub, preserva
-metadatos temporales de raíz, reporta estaciones sin patrones en la API, carga
-parquets históricos y guarda capas Silver y Gold.
+Gestiona la limpieza previa de carpetas de salida (Silver y Gold) preservando
+cachés estáticas opcionales, la descarga e ingesta desde la API (Capa Bronze)
+con control interactivo en bloque, la caché del grafo viario de Zaragoza
+(OSMnx), la sincronización independiente del histórico Parquet desde GitHub,
+preserva metadatos temporales de raíz, reporta estaciones sin patrones en la
+API, carga parquets históricos y guarda capas Silver y Gold.
 """
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from pathlib import Path
 from io import StringIO
 import json
 import shutil
 import subprocess
 import sys
+
+import osmnx as ox
 import pandas as pd
 import requests
 
@@ -27,6 +30,9 @@ from etl.config import (
     HISTORICAL_RAW_DIR,
     SILVER_DIR,
     GOLD_DIR,
+    ROAD_NETWORK_PLACE,
+    ROAD_NETWORK_TYPE,
+    ROAD_NETWORK_RAW_FILENAME,
 )
 
 
@@ -38,17 +44,27 @@ RAW_FILES_MAP = {
     "history": "bizi_history_raw.csv",
 }
 
+ROUTING_CACHE_FILES = [
+    "road_network_nodes_silver.parquet",
+    "dim_station_distances.parquet",
+]
+
 
 # ==============================================================================
-# 0. GESTIÓN DE LIMPIEZA, DESCARGAS API Y SINCRONIZACIÓN GITHUB (I/O)
+# 0. GESTIÓN DE LIMPIEZA, DESCARGAS API, RED VIARIA Y SINCRONIZACIÓN GITHUB (I/O)
 # ==============================================================================
 
-def confirm_and_reset_output_dirs(auto_confirm: bool = False) -> None:
+def confirm_and_reset_output_dirs(
+    auto_confirm: bool = False,
+    preserve_files: Optional[List[str]] = None,
+) -> None:
     """
     Solicita confirmación al usuario antes de iniciar el pipeline, advirtiendo
     que se eliminarán todos los archivos existentes en data/silver y data/gold
     para volver a generarlos desde cero. Si la respuesta es negativa, cierra el programa.
     Si auto_confirm=True, omite la pregunta interactiva (útil para ejecución automatizada).
+    Permite preservar archivos estáticos específicos (ej. matriz viaria cacheada)
+    mediante preserve_files.
     Borra únicamente los archivos internos para evitar bloqueos de sincronización
     (WinError 5) en Windows o Google Drive.
     """
@@ -63,10 +79,16 @@ def confirm_and_reset_output_dirs(auto_confirm: bool = False) -> None:
             print("[CANCELADO] Ejecución cancelada por el usuario. No se ha modificado ningún archivo.")
             sys.exit(0)
 
+    preserved_set = set(preserve_files or [])
     archivos_borrados = 0
+    archivos_preservados = 0
+
     for folder in [SILVER_DIR, GOLD_DIR]:
         folder.mkdir(parents=True, exist_ok=True)
         for item in folder.iterdir():
+            if item.name in preserved_set:
+                archivos_preservados += 1
+                continue
             try:
                 if item.is_file() or item.is_symlink():
                     item.unlink()
@@ -80,9 +102,14 @@ def confirm_and_reset_output_dirs(auto_confirm: bool = False) -> None:
                 )
                 raise e
 
+    msg_preservados = (
+        f"; {archivos_preservados} artefactos estáticos preservados"
+        if archivos_preservados > 0
+        else ""
+    )
     print(
         f" [OK] Limpieza completada ({archivos_borrados} archivos anteriores "
-        f"eliminados en '{SILVER_DIR.name}/' y '{GOLD_DIR.name}/')."
+        f"eliminados en '{SILVER_DIR.name}/' y '{GOLD_DIR.name}/'{msg_preservados})."
     )
 
 
@@ -116,6 +143,39 @@ def resolve_download_mode(force_download: Optional[bool] = None) -> bool:
     else:
         print("[ACCIONAL] Opción seleccionada: Utilizando archivos locales existentes.")
         return False
+
+
+def resolve_routing_matrix_mode(rebuild_routing_matrix: Optional[bool] = None) -> bool:
+    """
+    Determina si debe calcularse la matriz viaria Origen-Destino
+    (dim_station_distances.parquet) mediante Dijkstra sobre el grafo OSMnx.
+    - Si dim_station_distances.parquet NO existe en data/gold/, retorna True automáticamente.
+    - Si rebuild_routing_matrix es True/False, respeta el parámetro sin preguntar.
+    - Si ya existe y rebuild_routing_matrix es None, pregunta al usuario [s/N].
+    """
+    distances_path = GOLD_DIR / "dim_station_distances.parquet"
+
+    if not distances_path.exists():
+        print(
+            "\n[INFO] No se encontró 'dim_station_distances.parquet' en data/gold/. "
+            "Se generará la matriz viaria de Zaragoza."
+        )
+        return True
+
+    if rebuild_routing_matrix is not None:
+        return rebuild_routing_matrix
+
+    respuesta = input(
+        "\n[DETECTADO] Ya existe 'dim_station_distances.parquet' en data/gold/. "
+        "¿Deseas RECALCULAR la matriz viaria con Dijkstra (~1-3 min)? [s/N]: "
+    ).strip().lower()
+
+    if respuesta in ["s", "si", "sí", "y", "yes"]:
+        print("[ACCIONAL] Opción seleccionada: Recalculando matriz viaria (Silver y Gold)...")
+        return True
+
+    print("[INFO] Se conservará la matriz viaria existente en data/gold/dim_station_distances.parquet.")
+    return False
 
 
 def sync_historical_from_github(
@@ -369,6 +429,30 @@ def get_history_raw(replace_file: bool = False) -> pd.DataFrame:
             f.write(res.text)
 
         return pd.read_csv(StringIO(res.text))
+
+
+def get_road_network_raw(replace_file: bool = False) -> Any:
+    """
+    Obtiene el grafo viario dirigido de Zaragoza desde caché local
+    (data/raw/zaragoza_drive.graphml) o lo descarga de OpenStreetMap mediante OSMnx.
+    """
+    file_path = RAW_DIR / ROAD_NETWORK_RAW_FILENAME
+
+    if file_path.exists() and not replace_file:
+        print(f" [OK] Grafo viario cargado desde caché local: {file_path.name}")
+        return ox.load_graphml(file_path)
+
+    print(
+        f"[ACCIONAL] Descargando red viaria '{ROAD_NETWORK_PLACE}' "
+        f"(network_type='{ROAD_NETWORK_TYPE}') desde OpenStreetMap..."
+    )
+    road_graph = ox.graph_from_place(
+        ROAD_NETWORK_PLACE,
+        network_type=ROAD_NETWORK_TYPE,
+    )
+    ox.save_graphml(road_graph, filepath=file_path)
+    print(f" [OK] Grafo viario guardado en Bronze: {file_path.name}")
+    return road_graph
 
 
 def fetch_all_raw_data(
