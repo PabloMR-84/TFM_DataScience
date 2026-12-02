@@ -29,6 +29,16 @@ src/
 │   ├── graph.py            # Grafo LangGraph, fallback determinista y trazabilidad LLMOps
 │   └── cli.py              # Punto de entrada CLI (smartrebalance-agent)
 │
+├── routing/                # Motor prescriptivo de optimización de rutas CVRPPD (Google OR-Tools)
+│   ├── __init__.py         # Exportaciones públicas del subpaquete routing
+│   ├── config.py           # Parámetros de flota (6 vans, 22 plazas, 90 min) y base de Cogullada
+│   ├── schemas.py          # Contratos Pydantic (VehicleState, RouteStop, VehicleRoute, RoutePlan)
+│   ├── network.py          # Matriz OD (276x276) y conexión viaria Dijkstra con el garaje (OSMnx)
+│   ├── demand.py           # Umbrales dinámicos (metadata.json), demanda neta por tau_mode y drop_penalty
+│   ├── solver.py           # Solver CVRPPD con orígenes reales y aproximación desacoplada de 90 min
+│   ├── export.py           # Persistencia JSON (route_plan, fleet_state) y mapa interactivo Folium
+│   └── cli.py              # Orquestación de ciclo único y punto de entrada CLI (smartrebalance-route)
+│
 └── README.md               # Documentación de la arquitectura de código fuente
 ```
 
@@ -57,6 +67,16 @@ Encargado de determinar de forma autónoma el parámetro de temperatura operativ
 * **`graph.py`:** Ensambla el grafo `StateGraph` de LangGraph (`build_tau_agent`) usando `gemini-3.5-flash-lite` con respaldo automático hacia `gemini-3.5-flash`, expone el punto de entrada `decidir_tau()` (con soporte para reutilizar un grafo precompilado vía `agent_app`), integra la red de seguridad determinista (`calcular_fallback_determinista`) y registra cada ejecución en formato JSON Lines (`logs/agent_decisions.jsonl`) para trazabilidad LLMOps.
 * **`cli.py`:** Interfaz de línea de comandos registrada como `smartrebalance-agent` en `pyproject.toml` para lanzar decisiones puntuales desde terminal con `--timestamp`, `--predictions-path`, `--contexto` y `--log-path`.
 
+### 4. `routing` (Motor Prescriptivo de Optimización de Rutas CVRPPD)
+Encargado de traducir el estado actual de la red, las predicciones multi-horizonte y la regulación de $\tau_{\text{mode}}$ en hojas de ruta óptimas para la flota real de Zaragoza (**6 furgonetas**, **22 plazas**, techo operativo de **90 minutos** entre paradas y `6 min` de maniobra por parada):
+* **`config.py`:** Centraliza las rutas por defecto (`data/predictions/`, `data/gold/`, `data/routes/`), los parámetros físicos de la flota (`NUM_VEHICLES = 6`, `VEHICLE_CAPACITY = 22`, `INITIAL_LOAD = 11`, `MAX_ROUTE_DURATION_MIN = 90`, `SERVICE_TIME_MIN = 6`), las coordenadas de la base logística (**Carretera de Cogullada, 20, naves 5-6**) y los umbrales de respaldo.
+* **`schemas.py`:** Define los contratos estrictos en **Pydantic** (`VehicleState`, `RouteStop`, `VehicleRoute`, `RoutePlanKPIs` y `RoutePlan`) para garantizar tipado y trazabilidad entre el optimizador, la exportación y el futuro orquestador operativo.
+* **`network.py`:** Carga la matriz viaria origen-destino `dim_station_distances.parquet` (`276 × 276`) y conecta mediante Dijkstra sobre `zaragoza_drive.graphml` (OSMnx, con respaldo automático Haversine) los tiempos y distancias reales desde y hacia el garaje de Cogullada (`load_road_network`, `RoadNetwork`).
+* **`demand.py`:** Lee dinámicamente los umbrales de saturación calibrados desde `models/lgbm_v1/metadata.json` (`load_saturation_thresholds`), excluye estaciones *offline*, calcula la ocupación efectiva ponderada por $\tau_{\text{mode}}$ y horizonte, obtiene la criticidad histórica estrictamente causal y asigna la demanda neta (`PICKUP`/`DROPOFF`) y el `drop_penalty` (`build_station_demands`).
+* **`solver.py`:** Implementa el modelo **CVRPPD** en **Google OR-Tools** (`solve_cvrppd`) con orígenes heterogéneos reales (`depot`, `fleet_state` o `virtual`), regreso a base opcional (`return_to_base`) y doble *callback* para optimizar el trayecto inicial de aproximación dentro de la función objetivo pero mantener el techo estricto de `90 min` reservado a la ruta operativa entre paradas.
+* **`export.py`:** Persiste el plan completo en JSON (`save_route_plan_json`), el estado final de las 6 furgonetas (`save_fleet_state_json`, `load_fleet_state_json`) para encadenar futuros ciclos y genera el mapa interactivo en **Folium** (`export_routes_map_html`) con línea discontinua para aproximación/regreso y línea continua calle a calle para la ruta.
+* **`cli.py`:** Expone `run_single_cycle()` y la interfaz de línea de comandos registrada como `smartrebalance-route` en `pyproject.toml`, conectando el agente LLM (u *override* manual vía `--tau-mode`) con la resolución de rutas y la exportación de artefactos.
+
 ---
 
 ## 💻 Uso como Paquete Python
@@ -70,4 +90,5 @@ from modeling.features import build_feature_matrix
 from modeling.train import train_and_save_models
 from modeling.predict import run_batch_inference
 from agent import decidir_tau
+from routing import run_single_cycle
 ```

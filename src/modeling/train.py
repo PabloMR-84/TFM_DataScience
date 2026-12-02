@@ -1,12 +1,11 @@
 """
 src/modeling/train.py
-
-Módulo de entrenamiento del modelo campeón (LightGBM multi-horizonte) para
-SmartRebalance ZGZ. Lee la capa Gold de producción (data/gold/), calcula el
-hash SHA-256 para trazabilidad de datos, entrena los modelos (+1h, +2h, +3h),
-calibra automáticamente los umbrales de alerta de saturación sobre Validación,
-evalúa en Validación y Test y persiste los artefactos, metadata.json y el
-historial acumulativo (training_history.jsonl) en models/.
+Módulo de entrenamiento del modelo campeón (LightGBM multi-horizonte) para SmartRebalance ZGZ.
+Lee la capa Gold de producción (data/gold/), calcula el hash SHA-256 para trazabilidad de datos,
+entrena los modelos (+1h, +2h, +3h), calibra automáticamente los umbrales de alerta de saturación
+sobre Validación, evalúa en Validación y Test y persiste los artefactos, metadata.json y el
+historial acumulativo (training_history.jsonl) en models/. Por defecto guarda un snapshot local
+de los ficheros Parquet usados en data/snapshots_train/<run_id>/.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
+import shutil
 import time
 from typing import Any
 
@@ -53,6 +53,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 RANDOM_STATE: int = 42
+MAX_N_ESTIMATORS: int = 2000
 CALIBRATION_MIN_THRESHOLD: float = 0.50
 CALIBRATION_STEP: float = 0.01
 HISTORY_FILENAME: str = "training_history.jsonl"
@@ -101,6 +102,20 @@ def compute_file_sha256(file_path: Path, chunk_size: int = 8192) -> str:
     return sha256.hexdigest()
 
 
+def save_data_snapshot(
+    source_files: list[Path],
+    snapshots_root_dir: Path,
+    run_id: str,
+) -> Path:
+    """Copia los ficheros Parquet de entrada en data/snapshots_train/<run_id>/."""
+    snapshot_dir = snapshots_root_dir / run_id
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    for src_path in source_files:
+        shutil.copy2(src_path, snapshot_dir / src_path.name)
+    logger.info("Snapshot de datos de entrenamiento guardado en %s", snapshot_dir)
+    return snapshot_dir
+
+
 def calibrate_saturation_threshold(
     y_val: np.ndarray | pd.Series,
     y_pred_val: np.ndarray,
@@ -142,7 +157,6 @@ def evaluate_predictions(
 ) -> dict[str, float]:
     """
     Calcula métricas de regresión y métricas operativas de vaciado/saturación.
-
     La saturación real siempre se evalúa frente a OCCUPANCY_HIGH_THRESHOLD (0.80),
     mientras que la alerta predicha aplica pred_high_threshold (calibrado en df_val).
     También reporta f1_full_base_80 para auditar la ganancia frente al umbral fijo 0.80.
@@ -179,10 +193,10 @@ def temporal_split_with_embargo(
     target_tolerance_minutes: int = FREQ_MINUTES,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Aplica una partición cronológica estricta (Train / Val / Test) sobre marcas
-    temporales completas con ventana de embargo igual al horizonte máximo más la
-    tolerancia de emparejamiento del target (max(horizons) + target_tolerance_minutes),
-    evitando que las lecturas en frontera crucen al bloque siguiente por merge_asof.
+    Aplica una partición cronológica estricta (Train / Val / Test) sobre marcas temporales
+    completas con ventana de embargo igual al horizonte máximo más la tolerancia de
+    emparejamiento del target (max(horizons) + target_tolerance_minutes), evitando que las
+    lecturas en frontera crucen al bloque siguiente por merge_asof.
     """
     target_cols = [f"target_occ_{h}h" for h in horizons]
     df_clean = (
@@ -219,6 +233,7 @@ def _build_history_entry(metadata: dict[str, Any]) -> dict[str, Any]:
         "model_family": metadata.get("model_family"),
         "total_duration_sec": metadata.get("total_duration_sec"),
         "gold_dir": metadata.get("gold_dir"),
+        "data_snapshot_dir": metadata.get("data_snapshot_dir"),
         "data_sha256": metadata.get("data_sha256"),
         "dataset_summary": metadata.get("dataset_summary"),
         "occupancy_thresholds": metadata.get("occupancy_thresholds"),
@@ -264,11 +279,14 @@ def train_and_save_models(
     gold_dir: Path,
     output_dir: Path,
     horizons: list[int] = HORIZONS_HOURS,
+    snapshot_data: bool = True,
+    snapshots_root_dir: Path | None = None,
 ) -> dict[str, Any]:
     """
-    Ejecuta el flujo completo de entrenamiento, calibración en Validación,
-    evaluación y guardado de modelos LightGBM multi-horizonte, metadata.json
-    y el historial acumulativo training_history.jsonl.
+    Ejecuta el flujo completo de entrenamiento, calibración en Validación, evaluación y guardado
+    de modelos LightGBM multi-horizonte, metadata.json y el historial acumulativo
+    training_history.jsonl. Si snapshot_data=True, guarda una copia exacta de los .parquet
+    de entrada en data/snapshots_train/<run_id>/.
     """
     t_start = time.time()
     path_df_gold = gold_dir / "df_gold.parquet"
@@ -341,7 +359,7 @@ def train_and_save_models(
         params = {
             "objective": "regression",
             "metric": "mae",
-            "n_estimators": 1000,
+            "n_estimators": MAX_N_ESTIMATORS,
             "subsample_freq": 1,
             "subsample_for_bin": 50000,
             "random_state": RANDOM_STATE,
@@ -402,14 +420,32 @@ def train_and_save_models(
         )
 
     trained_at = datetime.now(timezone.utc)
+    run_id = trained_at.strftime("%Y%m%dT%H%M%SZ")
+
+    data_snapshot_dir: str | None = None
+    if snapshot_data:
+        root_snapshots = (
+            snapshots_root_dir
+            if snapshots_root_dir is not None
+            else Path(__file__).resolve().parents[2] / "data" / "snapshots_train"
+        )
+        saved_snapshot_path = save_data_snapshot(
+            source_files=[path_df_gold, path_dim_stations, path_dim_calendar],
+            snapshots_root_dir=root_snapshots,
+            run_id=run_id,
+        )
+        data_snapshot_dir = str(saved_snapshot_path)
+
     metadata = {
-        "run_id": trained_at.strftime("%Y%m%dT%H%M%SZ"),
+        "run_id": run_id,
         "model_family": "LightGBMRegressor",
         "trained_at_utc": trained_at.isoformat(),
         "total_duration_sec": round(time.time() - t_start, 2),
         "random_state": RANDOM_STATE,
+        "max_n_estimators": MAX_N_ESTIMATORS,
         "horizons_hours": horizons,
         "gold_dir": str(gold_dir),
+        "data_snapshot_dir": data_snapshot_dir,
         "history_file": HISTORY_FILENAME,
         "data_sha256": data_hashes,
         "occupancy_thresholds": {
@@ -469,12 +505,28 @@ def parse_args() -> argparse.Namespace:
         default=root_dir / "models" / "lgbm_v1",
         help="Directorio de salida para modelos, metadata.json e historial (por defecto: models/lgbm_v1).",
     )
+    parser.add_argument(
+        "--no-snapshot-data",
+        action="store_true",
+        help="Si se activa, omite la copia de los .parquet en data/snapshots_train/<run_id>/.",
+    )
+    parser.add_argument(
+        "--snapshots-dir",
+        type=Path,
+        default=root_dir / "data" / "snapshots_train",
+        help="Directorio raíz para los snapshots de entrenamiento (por defecto: data/snapshots_train).",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    train_and_save_models(gold_dir=args.gold_dir, output_dir=args.output_dir)
+    train_and_save_models(
+        gold_dir=args.gold_dir,
+        output_dir=args.output_dir,
+        snapshot_data=not args.no_snapshot_data,
+        snapshots_root_dir=args.snapshots_dir,
+    )
 
 
 if __name__ == "__main__":

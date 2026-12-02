@@ -19,6 +19,7 @@ cache/
 data/silver/
 data/gold/
 data/predictions/
+data/routes/
 
 # Protegemos el histórico diario versionado por GitHub Actions
 data/raw/*
@@ -28,6 +29,9 @@ data/raw/*
 # Bloqueamos TODO el contenido del snapshot de ML excepto su .gitkeep
 data/gold_snapshot_ml_20261122/*
 !data/gold_snapshot_ml_20261122/.gitkeep
+
+# Snapshots locales de datos usados en reentrenamientos
+data/snapshots_train/
 
 # ==============================================================================
 # 3. ARTEFACTOS DE MODELOS (SE VERSIONA metadata.json Y training_history.jsonl, NO LOS BINARIOS)

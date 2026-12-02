@@ -8,6 +8,27 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
+### Added
+- **Congelado automático de *snapshots* de entrenamiento (`src/modeling/train.py`, `src/modeling/__init__.py`):** Incorporación de `save_data_snapshot()` (activa por defecto) para copiar los tres `.parquet` de entrada (`df_gold.parquet`, `dim_stations.parquet`, `dim_calendar.parquet`) en `data/snapshots_train/<run_id>/`, garantizando reproducibilidad bit a bit frente a `data_sha256` sin mezclar datos dentro de `models/`. Añade los parámetros CLI `--no-snapshot-data` y `--snapshots-dir`, y registra `data_snapshot_dir` en `metadata.json` y `training_history.jsonl`.
+- **Paquete de producción del motor prescriptivo de rutas (`src/routing/` y `scripts/plan_routes.py`):** Implementación modular y desacoplada del optimizador **CVRPPD** en **Google OR-Tools** para la flota real de Bizi Zaragoza (`6` furgonetas, `22` plazas, techo estricto de `90 min` entre paradas y `6 min` de maniobra) con base logística en **Carretera de Cogullada, 20, naves 5-6**:
+  - `src/routing/config.py`: Parámetros operativos de flota, coordenadas de la base logística de Cogullada, rutas por defecto y umbrales de respaldo.
+  - `src/routing/schemas.py`: Contratos estructurados validados con Pydantic (`VehicleState`, `RouteStop`, `VehicleRoute`, `RoutePlanKPIs` y `RoutePlan`).
+  - `src/routing/network.py`: Carga de la matriz viaria (`dim_station_distances.parquet`) y conexión real desde/hacia el garaje de Cogullada mediante Dijkstra sobre `zaragoza_drive.graphml` (con respaldo Haversine).
+  - `src/routing/demand.py`: Lectura dinámica de los umbrales calibrados de saturación desde `models/lgbm_v1/metadata.json`, exclusión de estaciones *offline*, cálculo de ocupación efectiva según $\tau_{\text{mode}}$ y horizonte prioritario, criticidad histórica causal y `drop_penalty`.
+  - `src/routing/solver.py`: Resolución CVRPPD (`solve_cvrppd`) con orígenes reales heterogéneos (`depot`, `fleet_state` o `virtual`), doble *callback* en OR-Tools para optimizar el trayecto inicial de aproximación desacoplándolo del techo de `90 min`, carga inicial por vehículo y regreso a base opcional (`return_to_base`).
+  - `src/routing/export.py`: Persistencia en `data/routes/` del plan completo (`route_*.json`), estado final de flota (`fleet_state.json`, preparado para encadenar ciclos en el futuro orquestador) y mapa interactivo **Folium** (`route_*.html`) diferenciando aproximación (línea discontinua) y ruta operativa (línea continua).
+  - `src/routing/cli.py`, `src/routing/__init__.py` y `scripts/plan_routes.py`: Punto de entrada CLI (`smartrebalance-route`), conexión con `src/agent/` (o *override* manual `--tau-mode`) y orquestador ejecutable para un ciclo completo.
+- **Adenda operativa en el cuaderno de rutas (`notebooks/optimizacion_rutas.ipynb`):** Incorporación de la Sección 7 detallando el alcance del depósito virtual en la demo (`90 min` como tiempo efectivo entre paradas) y el diseño del experimento de continuidad operativa desde base común para la defensa de producto.
+
+### Changed
+- **Ampliación del tope de estimadores y reentrenamiento con 32 días (`src/modeling/train.py`, `models/lgbm_v1/metadata.json`, `models/lgbm_v1/training_history.jsonl`):** Aumento de `MAX_N_ESTIMATORS` de `1000` a `2000` (manteniendo `early_stopping=50`) con registro de `max_n_estimators` en `metadata.json`. Reentrenamiento del modelo campeón sobre `1.142.364` filas (`31 oct – 01 dic 2026`, `run_id: 20261201T185038Z`, `best_iteration`: `1232 / 1341 / 1995`), alcanzando en Test `MAE = 0,0929 / 0,1162 / 0,1281` y mejorando especialmente $+3\text{ h}$ (`R² = 0,5427`, `F1 Sat. Calib. = 0,4280`, `F1 Sat. Base 80%`: `0,2047` → `0,2375`).
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `src/README.md`, `scripts/README.md`, `models/README.md`, `.gitignore`):** Actualización a versión `0.4.2`, promoción de `ortools` y `folium` a dependencias principales (`dependencies`), registro del *entry point* CLI `smartrebalance-route = "routing.cli:main"` en `[project.scripts]`, documentación de la arquitectura de `src/routing/` y de `scripts/plan_routes.py`, sincronización de la *Model Card* de `models/README.md` (32 días, `MAX_N_ESTIMATORS = 2000`, embargo de `190 min` y *snapshots* locales) y exclusión de `data/routes/` y `data/snapshots_train/` en `.gitignore`.
+
+### Fixed
+- **Sincronización segura del histórico desde GitHub (`src/etl/io.py`):** Sustitución de `git checkout` por `git restore --source origin/main --worktree` en `sync_historical_from_github()` para actualizar los `.parquet` de `data/raw/historical/` únicamente en el directorio de trabajo local sin añadirlos automáticamente al área de *staging* de Git.
+
 ## [0.4.1] - 2026-11-30
 
 ### Added

@@ -211,7 +211,7 @@ def sync_historical_from_github(
             text=True,
         )
         subprocess.run(
-            ["git", "checkout", remote_branch, "--", "data/raw/historical/"],
+            ["git", "restore", "--source", remote_branch, "--worktree", "--", "data/raw/historical/"],
             cwd=ROOT_DIR,
             check=True,
             capture_output=True,
