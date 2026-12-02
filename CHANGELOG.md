@@ -8,6 +8,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Added
+- **CLI y orquestación empaquetada del pipeline ETL (`src/etl/cli.py`, `pyproject.toml`):** Migración de la secuencia ETL (Bronze → Silver → Gold) desde `scripts/main_BBDD.py` a `src/etl/cli.py`, exponiendo `run_etl_pipeline()` para invocación programática desde otros scripts u orquestadores y el *entry point* CLI `smartrebalance-etl` con soporte para ejecución interactiva o desatendida (`--auto-confirm`, `--force-download`/`--no-force-download`, `--sync-github`/`--no-sync-github`, `--remote-branch`, `--rebuild-routing-matrix`/`--no-rebuild-routing-matrix` y `--force-download-graph`).
+
+### Changed
+- **Estandarización del lanzador ETL (`scripts/main_BBDD.py`):** Simplificación a envoltorio ligero (`from etl.cli import main`) alineado con `scripts/plan_routes.py`, `scripts/train_model.py` y `scripts/predict_model.py`.
+- **Rutas relativas portables en trazabilidad de entrenamiento (`src/modeling/train.py`):** Incorporación de `_to_portable_path()` para serializar `gold_dir` y `data_snapshot_dir` con rutas relativas al repositorio en formato POSIX (`data/gold`, `data/snapshots_train/<run_id>`) dentro de `metadata.json` y `training_history.jsonl`, evitando exponer rutas locales absolutas.
+- **Documentación modular (`src/README.md`, `scripts/README.md`):** Actualización de la estructura de `src/etl/`, del comando `smartrebalance-etl` con su tabla de argumentos CLI y de los parámetros de *snapshots* de `train_model.py`.
+
 ## [0.4.2] - 2026-12-02
 
 ### Added

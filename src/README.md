@@ -14,7 +14,8 @@ src/
 │   ├── utils.py            # Utilidades de parseo, fechas (Europe/Madrid) y auditorías
 │   ├── io.py               # Descarga/caché de API, grafo OSMnx y persistencia en disco
 │   ├── cleaning.py         # Saneamiento, validaciones físicas y mapeo viario (Capa Silver)
-│   └── models_gold.py      # Modelo en estrella, festivos, matriz OD y df_gold (Capa Gold)
+│   ├── models_gold.py      # Modelo en estrella, festivos, matriz OD y df_gold (Capa Gold)
+│   └── cli.py              # Orquestador programático (run_etl_pipeline) y CLI (smartrebalance-etl)
 │
 ├── modeling/               # Pipeline de Machine Learning multi-horizonte (+1h, +2h, +3h)
 │   ├── __init__.py         # Exportaciones públicas del subpaquete modeling
@@ -53,11 +54,12 @@ Encargado de transformar las lecturas crudas de DatosBizi, los festivos oficiale
 * **`io.py`:** Gestiona la ingesta desde la API de DatosBizi (con respaldo automático en modo *offline*), la sincronización independiente del histórico Parquet desde GitHub, la descarga/caché del grafo viario de Zaragoza (`get_road_network_raw`, `resolve_routing_matrix_mode`) y la lectura/escritura preservando artefactos estáticos en Silver y Gold.
 * **`cleaning.py`:** Construye la Capa Silver aplicando estandarización a `snake_case`, preservación de nulos con `Int64`, validación de rangos físicos, deduplicación por `(station_id, timestamp)` y mapeo de estaciones al componente fuertemente conexo del callejero (`clean_road_network_nodes`).
 * **`models_gold.py`:** Construye la Capa Gold (`dim_stations`, `dim_calendar`, `dim_patterns`, `dim_station_distances`, `fact_station_snapshots` y `df_gold`), calcula la matriz origen-destino real con Dijkstra (`build_dim_station_distances`), integra los festivos de Nager.Date (`ES-AR`) y Zaragoza, aplica cruces `merge_asof` hacia atrás (`available_at <= timestamp`) y aísla los registros de *Cold Start*.
+* **`cli.py`:** Expone `run_etl_pipeline()` para invocación programática desde otros scripts u orquestadores y la interfaz de línea de comandos registrada como `smartrebalance-etl` en `pyproject.toml`, soportando tanto ejecución interactiva como 100 % desatendida mediante *flags* (`--auto-confirm`, `--sync-github`, `--no-force-download`, `--no-rebuild-routing-matrix`).
 
 ### 2. `modeling` (Machine Learning en Producción)
 Encargado de la preparación de *features*, el entrenamiento trazable, la calibración de alertas y la inferencia *batch* del modelo campeón (**LightGBM**):
 * **`features.py`:** Pipeline determinista compartido entre entrenamiento e inferencia para evitar *training-serving skew*. Define los umbrales reales de negocio (`OCCUPANCY_LOW_THRESHOLD = 0.20`, `OCCUPANCY_HIGH_THRESHOLD = 0.80`) y los umbrales de respaldo por horizonte (`SATURATION_ALERT_THRESHOLDS` y `get_saturation_alert_threshold`). Incluye preparación de observaciones reales (`prepare_observed_base`), construcción de *targets* multi-horizonte (`add_multihorizon_targets`), retardos estrictos y *proxy* de furgonetas (`add_lag_and_rolling_features`), perfil basal causal (`add_causal_historical_profile`), calendario cíclico (`add_calendar_and_horizon_features`) y alineación de categorías (`align_tree_features`).
-* **`train.py`:** Calcula las huellas **SHA-256** de los datos de entrada (`compute_file_sha256`), aplica partición cronológica con embargo de $3\text{ h } 10\text{ min}$ (`temporal_split_with_embargo`), entrena los tres modelos `LGBMRegressor` con los hiperparámetros optimizados, calibra dinámicamente sobre `df_val` los umbrales de alerta de saturación (`calibrate_saturation_threshold`), evalúa en Validación y Test frente al *baseline* Naive (`evaluate_predictions`) y guarda los artefactos `.joblib`, `metadata.json` y el historial acumulativo `training_history.jsonl` en `models/`.
+* **`train.py`:** Calcula las huellas **SHA-256** de los datos de entrada (`compute_file_sha256`), aplica partición cronológica con embargo de $3\text{ h } 10\text{ min}$ (`temporal_split_with_embargo`), entrena los tres modelos `LGBMRegressor` con los hiperparámetros optimizados, calibra dinámicamente sobre `df_val` los umbrales de alerta de saturación (`calibrate_saturation_threshold`), evalúa en Validación y Test frente al *baseline* Naive (`evaluate_predictions`) y guarda los artefactos `.joblib`, `metadata.json` y el historial acumulativo `training_history.jsonl` en `models/` registrando rutas relativas portables (`data/gold`, `data/snapshots_train/<run_id>`).
 * **`predict.py`:** Carga los modelos serializados, las categorías y los umbrales calibrados (`occupancy_thresholds`) guardados en `metadata.json`, reconstruye la matriz de características sobre `data/gold/` y exporta las predicciones continuas recortadas a $[0, 1]$ (`pred_lgbm_{h}h`) junto con las banderas binarias de alerta (`pred_empty_{h}h`, `pred_sat_{h}h`) en `data/predictions/predictions_lgbm.parquet`.
 
 ### 3. `agent` (Agente LLM Autónomo de Regulación de $\tau_{\text{mode}}$)
@@ -85,6 +87,7 @@ Tras ejecutar `pip install -e .` desde la raíz del proyecto (`TFM/`), cualquier
 
 ```python
 from pathlib import Path
+from etl.cli import run_etl_pipeline
 from etl.config import GOLD_DIR
 from modeling.features import build_feature_matrix
 from modeling.train import train_and_save_models

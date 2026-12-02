@@ -8,7 +8,7 @@ Este directorio contiene los puntos de entrada ejecutables para lanzar de forma 
 
 ```text
 scripts/
-├── main_BBDD.py       # Pipeline ETL completo (Bronze -> Silver -> Gold)
+├── main_BBDD.py       # Pipeline ETL completo (Bronze -> Silver -> Gold) vía src/etl/cli.py
 ├── train_model.py     # Entrenamiento LightGBM multi-horizonte, calibración y trazabilidad SHA-256
 ├── predict_model.py   # Inferencia batch desacoplada y banderas de alerta sobre data/gold/
 ├── plan_routes.py     # Optimización CVRPPD (OR-Tools) para un ciclo de las 6 furgonetas
@@ -19,20 +19,37 @@ scripts/
 
 ## ▶️ 1. Pipeline ETL (`main_BBDD.py`)
 
-Procesa los ficheros de `data/raw/` (incluyendo el histórico en `data/raw/historical/`) y regenera desde cero las capas `data/silver/` y `data/gold/`.
+Procesa los ficheros de `data/raw/` (incluyendo el histórico en `data/raw/historical/`) y regenera desde cero las capas `data/silver/` y `data/gold/` (preservando la matriz viaria cacheada salvo recálculo explícito). Si se ejecuta sin argumentos mantiene el modo interactivo original; con *flags* puede lanzarse 100 % desatendido.
 
 ```bash
+# Modo interactivo estándar (pregunta confirmaciones y caché paso a paso)
 python scripts/main_BBDD.py
+
+# Equivalente mediante entry point CLI definido en pyproject.toml
+smartrebalance-etl
+
+# Modo desatendido (sincroniza histórico desde GitHub y regenera Silver/Gold sin prompts)
+smartrebalance-etl --auto-confirm --no-force-download --sync-github --no-rebuild-routing-matrix
 ```
 
 * **Entrada:** `data/raw/` y API de DatosBizi (o modo *offline* si se reutiliza caché local).
 * **Salida:** Tablas limpias en `data/silver/` y modelo en estrella + `df_gold.parquet` + `dim_station_distances.parquet` + `coverage_report` en `data/gold/`.
 
+### Argumentos opcionales
+| Argumento | Descripción | Valor por defecto |
+| :--- | :--- | :--- |
+| `--auto-confirm` | Omite la confirmación interactiva al limpiar `data/silver/` y `data/gold/` | Desactivado |
+| `--force-download` / `--no-force-download` | Fuerza redescarga de la API o reutiliza la caché local | `None` (Interactivo) |
+| `--sync-github` / `--no-sync-github` | Sincroniza o no el histórico Parquet desde GitHub | `None` (Interactivo) |
+| `--remote-branch` | Rama remota de GitHub usada para sincronizar el histórico | `origin/main` |
+| `--rebuild-routing-matrix` / `--no-rebuild-routing-matrix` | Recalcula `dim_station_distances.parquet` con Dijkstra o conserva la caché | `None` (Interactivo) |
+| `--force-download-graph` | Fuerza la redescarga del grafo OSMnx de Zaragoza (`zaragoza_drive.graphml`) | Desactivado |
+
 ---
 
 ## ▶️ 2. Entrenamiento del Modelo (`train_model.py`)
 
-Entrena los tres modelos **LightGBM** (`+1h`, `+2h`, `+3h`) sobre `data/gold/`, calcula el hash **SHA-256** de los ficheros de entrada, calibra dinámicamente sobre Validación (`df_val`) el umbral óptimo de alerta de saturación por horizonte, evalúa en Validación y Test frente al *baseline* Naive (incluyendo `precision_full`, `recall_full`, `f1_full` y `f1_full_base_80`) y guarda los artefactos y `metadata.json`.
+Entrena los tres modelos **LightGBM** (`+1h`, `+2h`, `+3h`) sobre `data/gold/`, calcula el hash **SHA-256** de los ficheros de entrada, calibra dinámicamente sobre Validación (`df_val`) el umbral óptimo de alerta de saturación por horizonte, evalúa en Validación y Test frente al *baseline* Naive (incluyendo `precision_full`, `recall_full`, `f1_full` y `f1_full_base_80`) y guarda los artefactos, `metadata.json` y el historial acumulativo `training_history.jsonl`.
 
 ```bash
 # Ejecución estándar (lee data/gold/ y guarda en models/lgbm_v1/)
@@ -46,7 +63,9 @@ smartrebalance-train
 | Argumento | Descripción | Valor por defecto |
 | :--- | :--- | :--- |
 | `--gold-dir` | Directorio con la capa Gold de entrada | `data/gold` |
-| `--output-dir` | Directorio destino para modelos `.joblib` y `metadata.json` | `models/lgbm_v1` |
+| `--output-dir` | Directorio destino para modelos `.joblib`, `metadata.json` e historial | `models/lgbm_v1` |
+| `--no-snapshot-data` | Si se activa, omite la copia de los `.parquet` en `data/snapshots_train/<run_id>/` | Desactivado |
+| `--snapshots-dir` | Directorio raíz para los *snapshots* locales de entrenamiento | `data/snapshots_train` |
 
 **Ejemplo con rutas personalizadas:**
 ```bash
