@@ -18,6 +18,7 @@ from modeling.train import (
     calibrate_saturation_threshold,
     compute_file_sha256,
     evaluate_predictions,
+    save_data_snapshot,
     train_and_save_models,
 )
 
@@ -37,5 +38,6 @@ __all__ = [
     "get_saturation_alert_threshold",
     "prepare_observed_base",
     "run_batch_inference",
+    "save_data_snapshot",
     "train_and_save_models",
 ]
