@@ -82,7 +82,24 @@ def export_routes_map_html(
     import folium
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    fmap = folium.Map(location=[41.6488, -0.8891], zoom_start=13, tiles="CartoDB positron")
+    fmap = folium.Map(location=[41.6488, -0.8891], zoom_start=13, tiles=None)
+
+    # Mapa base claro (resalta las rutas, sin API key y compatible con file:// y Streamlit)
+    folium.TileLayer(
+        tiles="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        attr="Esri",
+        name="Mapa Claro (Esri)",
+        control=True,
+    ).add_to(fmap)
+
+    # Callejero oficial de España (capa alternativa seleccionable en el panel derecho)
+    folium.TileLayer(
+        tiles="https://www.ign.es/wmts/ign-base?layer=IGNBaseTodo&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix={z}&TileCol={x}&TileRow={y}",
+        attr="IGN España",
+        name="Callejero (IGN España)",
+        control=True,
+        show=False,
+    ).add_to(fmap)
 
     # Cargar grafo OSMnx si existe para trazado calle a calle
     G = None

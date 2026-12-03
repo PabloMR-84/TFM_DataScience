@@ -1,7 +1,8 @@
 # ==============================================================================
-# 1. ENTORNO VIRTUAL, SECRETOS Y CACHÉ DE PYTHON / JUPYTER
+# 1. ENTORNO VIRTUAL, SECRETOS Y CACHÉ DE PYTHON / JUPYTER / STREAMLIT
 # ==============================================================================
 .env
+.streamlit/secrets.toml
 .venv/
 __pycache__/
 *.py[cod]
@@ -19,7 +20,7 @@ cache/
 data/silver/
 data/gold/
 data/predictions/
-data/routes/
+data/routes*/
 
 # Protegemos el histórico diario versionado por GitHub Actions
 data/raw/*

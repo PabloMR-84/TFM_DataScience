@@ -2,7 +2,7 @@
 
 Este directorio aloja la lógica reutilizable del proyecto **SmartRebalance ZGZ**, organizada bajo el estándar ***src-layout*** y empaquetada mediante `pyproject.toml`.
 
-El código de esta carpeta no está pensado para ejecutarse directamente como scripts sueltos, sino para ser importado de forma limpia desde `scripts/`, `notebooks/` o los *entry points* CLI una vez instalado el paquete en modo editable (`pip install -e .`).
+El código de esta carpeta no está pensado para ejecutarse directamente como scripts sueltos, sino para ser importado de forma limpia desde `scripts/`, `notebooks/`, el futuro frontal en Streamlit o los *entry points* CLI una vez instalado el paquete en modo editable (`pip install -e .`).
 
 ## 🗂️ Estructura de Paquetes
 
@@ -32,13 +32,18 @@ src/
 │
 ├── routing/                # Motor prescriptivo de optimización de rutas CVRPPD (Google OR-Tools)
 │   ├── __init__.py         # Exportaciones públicas del subpaquete routing
-│   ├── config.py           # Parámetros de flota (6 vans, 22 plazas, 90 min) y base de Cogullada
+│   ├── config.py           # Parámetros de flota, base de Cogullada y umbrales de la cascada
 │   ├── schemas.py          # Contratos Pydantic (VehicleState, RouteStop, VehicleRoute, RoutePlan)
+│   ├── shifts.py           # Calendario de turnos continuos de 8h (sin turnos partidos)
 │   ├── network.py          # Matriz OD (276x276) y conexión viaria Dijkstra con el garaje (OSMnx)
-│   ├── demand.py           # Umbrales dinámicos (metadata.json), demanda neta por tau_mode y drop_penalty
+│   ├── demand.py           # Umbrales calibrados, política adaptativa en 3 niveles y drop_penalty
 │   ├── solver.py           # Solver CVRPPD con orígenes reales y aproximación desacoplada de 90 min
-│   ├── export.py           # Persistencia JSON (route_plan, fleet_state) y mapa interactivo Folium
+│   ├── export.py           # Persistencia JSON (route_plan, fleet_state) y mapa Folium (Esri/IGN)
 │   └── cli.py              # Orquestación de ciclo único y punto de entrada CLI (smartrebalance-route)
+│
+├── orchestration/          # Orquestación operativa end-to-end (coordina etl, modeling, agent y routing)
+│   ├── __init__.py         # Exportaciones públicas del subpaquete orchestration
+│   └── dispatch.py         # Despacho operativo en bloque (v1), trazabilidad JSONL y CLI
 │
 └── README.md               # Documentación de la arquitectura de código fuente
 ```
@@ -54,30 +59,56 @@ Encargado de transformar las lecturas crudas de DatosBizi, los festivos oficiale
 * **`io.py`:** Gestiona la ingesta desde la API de DatosBizi (con respaldo automático en modo *offline*), la sincronización independiente del histórico Parquet desde GitHub, la descarga/caché del grafo viario de Zaragoza (`get_road_network_raw`, `resolve_routing_matrix_mode`) y la lectura/escritura preservando artefactos estáticos en Silver y Gold.
 * **`cleaning.py`:** Construye la Capa Silver aplicando estandarización a `snake_case`, preservación de nulos con `Int64`, validación de rangos físicos, deduplicación por `(station_id, timestamp)` y mapeo de estaciones al componente fuertemente conexo del callejero (`clean_road_network_nodes`).
 * **`models_gold.py`:** Construye la Capa Gold (`dim_stations`, `dim_calendar`, `dim_patterns`, `dim_station_distances`, `fact_station_snapshots` y `df_gold`), calcula la matriz origen-destino real con Dijkstra (`build_dim_station_distances`), integra los festivos de Nager.Date (`ES-AR`) y Zaragoza, aplica cruces `merge_asof` hacia atrás (`available_at <= timestamp`) y aísla los registros de *Cold Start*.
-* **`cli.py`:** Expone `run_etl_pipeline()` para invocación programática desde otros scripts u orquestadores y la interfaz de línea de comandos registrada como `smartrebalance-etl` en `pyproject.toml`, soportando tanto ejecución interactiva como 100 % desatendida mediante *flags* (`--auto-confirm`, `--sync-github`, `--no-force-download`, `--no-rebuild-routing-matrix`).
+* **`cli.py`:** Expone `run_etl_pipeline()` para invocación programática y la interfaz CLI registrada como `smartrebalance-etl` en `pyproject.toml`, soportando ejecución interactiva o 100 % desatendida.
 
 ### 2. `modeling` (Machine Learning en Producción)
 Encargado de la preparación de *features*, el entrenamiento trazable, la calibración de alertas y la inferencia *batch* del modelo campeón (**LightGBM**):
-* **`features.py`:** Pipeline determinista compartido entre entrenamiento e inferencia para evitar *training-serving skew*. Define los umbrales reales de negocio (`OCCUPANCY_LOW_THRESHOLD = 0.20`, `OCCUPANCY_HIGH_THRESHOLD = 0.80`) y los umbrales de respaldo por horizonte (`SATURATION_ALERT_THRESHOLDS` y `get_saturation_alert_threshold`). Incluye preparación de observaciones reales (`prepare_observed_base`), construcción de *targets* multi-horizonte (`add_multihorizon_targets`), retardos estrictos y *proxy* de furgonetas (`add_lag_and_rolling_features`), perfil basal causal (`add_causal_historical_profile`), calendario cíclico (`add_calendar_and_horizon_features`) y alineación de categorías (`align_tree_features`).
-* **`train.py`:** Calcula las huellas **SHA-256** de los datos de entrada (`compute_file_sha256`), aplica partición cronológica con embargo de $3\text{ h } 10\text{ min}$ (`temporal_split_with_embargo`), entrena los tres modelos `LGBMRegressor` con los hiperparámetros optimizados, calibra dinámicamente sobre `df_val` los umbrales de alerta de saturación (`calibrate_saturation_threshold`), evalúa en Validación y Test frente al *baseline* Naive (`evaluate_predictions`) y guarda los artefactos `.joblib`, `metadata.json` y el historial acumulativo `training_history.jsonl` en `models/` registrando rutas relativas portables (`data/gold`, `data/snapshots_train/<run_id>`).
-* **`predict.py`:** Carga los modelos serializados, las categorías y los umbrales calibrados (`occupancy_thresholds`) guardados en `metadata.json`, reconstruye la matriz de características sobre `data/gold/` y exporta las predicciones continuas recortadas a $[0, 1]$ (`pred_lgbm_{h}h`) junto con las banderas binarias de alerta (`pred_empty_{h}h`, `pred_sat_{h}h`) en `data/predictions/predictions_lgbm.parquet`.
+* **`features.py`:** Pipeline determinista compartido entre entrenamiento e inferencia para evitar *training-serving skew*. Define los umbrales de negocio (`OCCUPANCY_LOW_THRESHOLD = 0.20`, `OCCUPANCY_HIGH_THRESHOLD = 0.80`) y los umbrales de respaldo por horizonte (`SATURATION_ALERT_THRESHOLDS`), junto con la generación de *targets*, retardos estrictos, perfil basal causal y calendario cíclico.
+* **`train.py`:** Calcula las huellas **SHA-256** de los datos de entrada (`compute_file_sha256`), aplica partición cronológica con embargo de $3\text{ h } 10\text{ min}$ (`temporal_split_with_embargo`), entrena los tres modelos `LGBMRegressor`, calibra dinámicamente sobre `df_val` los umbrales de alerta de saturación (`calibrate_saturation_threshold`), evalúa frente al *baseline* Naive y persiste artefactos `.joblib`, `metadata.json`, *snapshot* local y `training_history.jsonl`.
+* **`predict.py`:** Carga los modelos serializados, las categorías y los umbrales calibrados desde `metadata.json`, reconstruye la matriz de características sobre `data/gold/` y exporta las predicciones continuas (`pred_lgbm_{h}h`) y banderas binarias (`pred_empty_{h}h`, `pred_sat_{h}h`) en `data/predictions/predictions_lgbm.parquet`.
 
 ### 3. `agent` (Agente LLM Autónomo de Regulación de $\tau_{\text{mode}}$)
-Encargado de determinar de forma autónoma el parámetro de temperatura operativa $\tau_{\text{mode}} \in [0, 1]$ y el horizonte prioritario antes de cada ciclo de optimización de rutas de 90 minutos, cubriendo el punto ciego meteorológico de LightGBM y los colapsos repentinos de red:
-* **`schemas.py`:** Define el contrato de salida validado con **Pydantic** (`DecisionTau`), el diccionario de códigos meteorológicos `WMO_CODES`, las coordenadas de Zaragoza y el `SYSTEM_PROMPT_TAU` que gobierna los regímenes **Reactivo**, **Híbrido** y **Predictivo**.
-* **`tools.py`:** Construye las herramientas `@tool` inyectables (`build_agent_tools`): `consultar_estado_red_bizi` (resumen en tiempo real y alertas previstas sobre el Parquet de predicciones) y `consultar_meteorologia_zaragoza` (consulta a Open-Meteo con selección automática entre API *Archive* y *Forecast*).
-* **`graph.py`:** Ensambla el grafo `StateGraph` de LangGraph (`build_tau_agent`) usando `gemini-3.5-flash-lite` con respaldo automático hacia `gemini-3.5-flash`, expone el punto de entrada `decidir_tau()` (con soporte para reutilizar un grafo precompilado vía `agent_app`), integra la red de seguridad determinista (`calcular_fallback_determinista`) y registra cada ejecución en formato JSON Lines (`logs/agent_decisions.jsonl`) para trazabilidad LLMOps.
-* **`cli.py`:** Interfaz de línea de comandos registrada como `smartrebalance-agent` en `pyproject.toml` para lanzar decisiones puntuales desde terminal con `--timestamp`, `--predictions-path`, `--contexto` y `--log-path`.
+Encargado de determinar de forma autónoma el parámetro de temperatura operativa $\tau_{\text{mode}} \in [0, 1]$ y el horizonte prioritario antes de cada ciclo de optimización de rutas, cubriendo el punto ciego meteorológico de LightGBM y los colapsos repentinos de red:
+* **`schemas.py`:** Define el contrato Pydantic (`DecisionTau`), los códigos meteorológicos `WMO_CODES`, las coordenadas de Zaragoza y el `SYSTEM_PROMPT_TAU` que gobierna los regímenes **Reactivo**, **Híbrido** y **Predictivo**.
+* **`tools.py`:** Construye las herramientas `@tool` inyectables (`consultar_estado_red_bizi` sobre el Parquet de predicciones y `consultar_meteorologia_zaragoza` sobre Open-Meteo Archive/Forecast).
+* **`graph.py`:** Ensambla el grafo `StateGraph` de LangGraph (`build_tau_agent`) usando `gemini-3.5-flash-lite` con respaldo automático hacia `gemini-3.5-flash`, expone `decidir_tau()`, integra la red de seguridad determinista (`calcular_fallback_determinista`) y registra trazabilidad LLMOps en `logs/agent_decisions.jsonl`.
+* **`cli.py`:** Interfaz CLI registrada como `smartrebalance-agent` en `pyproject.toml`.
 
-### 4. `routing` (Motor Prescriptivo de Optimización de Rutas CVRPPD)
-Encargado de traducir el estado actual de la red, las predicciones multi-horizonte y la regulación de $\tau_{\text{mode}}$ en hojas de ruta óptimas para la flota real de Zaragoza (**6 furgonetas**, **22 plazas**, techo operativo de **90 minutos** entre paradas y `6 min` de maniobra por parada):
-* **`config.py`:** Centraliza las rutas por defecto (`data/predictions/`, `data/gold/`, `data/routes/`), los parámetros físicos de la flota (`NUM_VEHICLES = 6`, `VEHICLE_CAPACITY = 22`, `INITIAL_LOAD = 11`, `MAX_ROUTE_DURATION_MIN = 90`, `SERVICE_TIME_MIN = 6`), las coordenadas de la base logística (**Carretera de Cogullada, 20, naves 5-6**) y los umbrales de respaldo.
-* **`schemas.py`:** Define los contratos estrictos en **Pydantic** (`VehicleState`, `RouteStop`, `VehicleRoute`, `RoutePlanKPIs` y `RoutePlan`) para garantizar tipado y trazabilidad entre el optimizador, la exportación y el futuro orquestador operativo.
-* **`network.py`:** Carga la matriz viaria origen-destino `dim_station_distances.parquet` (`276 × 276`) y conecta mediante Dijkstra sobre `zaragoza_drive.graphml` (OSMnx, con respaldo automático Haversine) los tiempos y distancias reales desde y hacia el garaje de Cogullada (`load_road_network`, `RoadNetwork`).
-* **`demand.py`:** Lee dinámicamente los umbrales de saturación calibrados desde `models/lgbm_v1/metadata.json` (`load_saturation_thresholds`), excluye estaciones *offline*, calcula la ocupación efectiva ponderada por $\tau_{\text{mode}}$ y horizonte, obtiene la criticidad histórica estrictamente causal y asigna la demanda neta (`PICKUP`/`DROPOFF`) y el `drop_penalty` (`build_station_demands`).
-* **`solver.py`:** Implementa el modelo **CVRPPD** en **Google OR-Tools** (`solve_cvrppd`) con orígenes heterogéneos reales (`depot`, `fleet_state` o `virtual`), regreso a base opcional (`return_to_base`) y doble *callback* para optimizar el trayecto inicial de aproximación dentro de la función objetivo pero mantener el techo estricto de `90 min` reservado a la ruta operativa entre paradas.
-* **`export.py`:** Persiste el plan completo en JSON (`save_route_plan_json`), el estado final de las 6 furgonetas (`save_fleet_state_json`, `load_fleet_state_json`) para encadenar futuros ciclos y genera el mapa interactivo en **Folium** (`export_routes_map_html`) con línea discontinua para aproximación/regreso y línea continua calle a calle para la ruta.
-* **`cli.py`:** Expone `run_single_cycle()` y la interfaz de línea de comandos registrada como `smartrebalance-route` en `pyproject.toml`, conectando el agente LLM (u *override* manual vía `--tau-mode`) con la resolución de rutas y la exportación de artefactos.
+### 4. `routing` (Motor Prescriptivo CVRPPD, Política en Cascada y Turnos de 8h)
+Encargado de traducir el estado de la red, las predicciones multi-horizonte y $\tau_{\text{mode}}$ en hojas de ruta óptimas para la flota real de Zaragoza (hasta **6 furgonetas**, **22 plazas**, techo operativo de **90 minutos** entre paradas y `6 min` de maniobra):
+* **`config.py`:** Centraliza parámetros físicos de flota (`NUM_VEHICLES = 6`, `VEHICLE_CAPACITY = 22`, `INITIAL_LOAD = 11`, `MAX_ROUTE_DURATION_MIN = 90`, `SERVICE_TIME_MIN = 6`), coordenadas de la base logística (**Carretera de Cogullada, 20, naves 5-6**) y constantes de la política adaptativa en cascada.
+* **`schemas.py`:** Contratos Pydantic (`VehicleState`, `RouteStop`, `VehicleRoute`, `RoutePlanKPIs` y `RoutePlan`).
+* **`shifts.py`:** Implementa el **calendario de turnos continuos de 8 horas (sin turnos partidos)** calibrado sobre 33 días reales de Zaragoza (`resolve_shift_fleet_plan`, `split_fleet_by_shift`). En lugar de mantener 6 furgonetas fijas las 24 h (18 turnos/día), escalona los horarios de entrada para concentrar flota en horas punta y liberar unidades a reserva/taller en franjas valle:
+  * **Días Laborables (`WEEKDAY`) — 13 turnos continuos (`104 h-furgoneta`, -27,8 % vs. flota fija):**
+
+    | Turno (8 h continuas) | Horario | Furgonetas | Cobertura resultante por franja |
+    | :--- | :---: | :---: | :--- |
+    | **Noche** | `22:00 – 06:00` | 3 | `22:00–06:00`: **3 vans** (pre-posicionamiento nocturno) |
+    | **Mañana Base** | `06:00 – 14:00` | 4 | `06:00–07:00`: **4 vans** (arranque previo a punta) |
+    | **Refuerzo Mañana** | `07:00 – 15:00` | 2 | `07:00–15:00`: **6 vans** (pico semanal `08:00–12:00` y `14:00`) |
+    | **Tarde** | `14:00 – 22:00` | 4 | `15:00–22:00`: **4 vans** (evita sobredimensionar tardes con sequía de donantes) |
+
+  * **Fines de Semana y Festivos (`WEEKEND`) — 10 turnos continuos (`80 h-furgoneta`, -44,4 % vs. flota fija):**
+
+    | Turno (8 h continuas) | Horario | Furgonetas | Cobertura resultante por franja |
+    | :--- | :---: | :---: | :--- |
+    | **Noche** | `00:00 – 08:00` | 2 | `00:00–08:00`: **2 vans** (reposición basal y retirada de averiadas) |
+    | **Mañana** | `08:00 – 16:00` | 3 | `08:00–13:00`: **3 vans** (valle matinal y arranque de mediodía) |
+    | **Refuerzo Ocio** | `13:00 – 21:00` | 2 | `13:00–21:00`: **5 vans** (pico de ocio de tarde-noche `18:00–21:00`) |
+    | **Tarde-Noche** | `16:00 – 00:00` | 3 | `21:00–00:00`: **3 vans** (cierre nocturno y 1 unidad en reserva) |
+
+* **`network.py`:** Carga la matriz OD `dim_station_distances.parquet` (`276 × 276`) y conecta el garaje de Cogullada mediante Dijkstra sobre `zaragoza_drive.graphml` (con respaldo Haversine).
+* **`demand.py`:** Lee los umbrales calibrados desde `models/lgbm_v1/metadata.json`, excluye estaciones *offline*, calcula la criticidad histórica estrictamente causal y aplica la **política adaptativa en cascada de 3 niveles** ordenada por jerarquía estricta de `drop_penalty`:
+  1. **Nivel 1 (`TIER_1_CRITICO`):** Estaciones por debajo del `20 %` o por encima del umbral calibrado de saturación (`drop_penalty` alto: `22.000–60.000 s`).
+  2. **Nivel 2 (`TIER_2_DONANTE_SUAVE`):** Se activa automáticamente cuando existe escasez de donantes críticos frente a la demanda de reposición (ej. tardes laborables `13:00–20:00`). Habilita estaciones holgadas (`>= 55 %` de ocupación real/efectiva y sin riesgo de vaciado previsto) con `drop_penalty` secundario (`4.500–11.000 s`) para que las furgonetas vacías puedan recargar y rescatar estaciones críticas al `0 %`.
+  3. **Nivel 3 (`TIER_3_VALLE`):** Salvaguarda de ajuste fino si hay menos de `30` estaciones críticas globales, activando pre-posicionamiento a `+2h/+3h` y estrechando la banda neutra a `[0.35, 0.65]`.
+* **`solver.py`:** Modelo **CVRPPD** en **Google OR-Tools** (`solve_cvrppd`) con orígenes heterogéneos (`depot`, `fleet_state`, `virtual`), regreso a base opcional (`return_to_base`) y doble *callback* para optimizar la aproximación inicial manteniéndola fuera del techo de `90 min`.
+* **`export.py`:** Persiste `route_*.json`, conserva siempre las 6 furgonetas (activas + reserva) en `fleet_state.json` y genera mapas interactivos **Folium** (`export_routes_map_html`) con capas gratuitas sin API key (**Mapa Claro Esri** y **Callejero IGN España**), compatibles tanto en apertura local (`file://`) como embebidas en Streamlit.
+* **`cli.py`:** Expone `run_single_cycle()` y el *entry point* `smartrebalance-route`.
+
+### 5. `orchestration` (Orquestación Operativa End-to-End)
+Capa superior que coordina `etl`, `modeling`, `agent` y `routing` manteniendo una dirección de dependencias estricta sin acoplar los subpaquetes entre sí:
+* **`dispatch.py`:** Implementa `run_dispatch_cycle()` y el *entry point* CLI `smartrebalance-dispatch` para el despacho operativo en bloque (**v1**): limpieza opcional de carpetas de prueba (`clean_output_directory`), ETL rápido reutilizando caché de APIs y matriz viaria, inferencia *batch*, detección automática de origen (`depot` vs. `fleet_state.json`), turnos de 8 h, política en cascada y trazabilidad acumulativa en `fleet_history.jsonl` (`append_fleet_history_log`, preparado con `trigger_type` e `incident_reason` para la futura v2 de replanificación individual).
 
 ---
 
@@ -86,12 +117,11 @@ Encargado de traducir el estado actual de la red, las predicciones multi-horizon
 Tras ejecutar `pip install -e .` desde la raíz del proyecto (`TFM/`), cualquier módulo puede importarse directamente sin manipular `sys.path`:
 
 ```python
-from pathlib import Path
 from etl.cli import run_etl_pipeline
-from etl.config import GOLD_DIR
 from modeling.features import build_feature_matrix
 from modeling.train import train_and_save_models
 from modeling.predict import run_batch_inference
 from agent import decidir_tau
-from routing import run_single_cycle
+from routing import resolve_shift_fleet_plan, run_single_cycle
+from orchestration import run_dispatch_cycle
 ```
