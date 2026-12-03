@@ -52,6 +52,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+ROOT_DIR: Path = Path(__file__).resolve().parents[2]
 RANDOM_STATE: int = 42
 MAX_N_ESTIMATORS: int = 2000
 CALIBRATION_MIN_THRESHOLD: float = 0.50
@@ -91,6 +92,16 @@ CHAMPION_LGBM_PARAMS: dict[int, dict[str, Any]] = {
         "reg_lambda": 0.0029072088906598446,
     },
 }
+
+
+def _to_portable_path(path: Path, base_dir: Path = ROOT_DIR) -> str:
+    """Convierte una ruta a relativa respecto a la raíz del proyecto con separadores '/'."""
+    resolved_path = path.resolve()
+    resolved_base = base_dir.resolve()
+    try:
+        return resolved_path.relative_to(resolved_base).as_posix()
+    except ValueError:
+        return resolved_path.as_posix()
 
 
 def compute_file_sha256(file_path: Path, chunk_size: int = 8192) -> str:
@@ -427,14 +438,14 @@ def train_and_save_models(
         root_snapshots = (
             snapshots_root_dir
             if snapshots_root_dir is not None
-            else Path(__file__).resolve().parents[2] / "data" / "snapshots_train"
+            else ROOT_DIR / "data" / "snapshots_train"
         )
         saved_snapshot_path = save_data_snapshot(
             source_files=[path_df_gold, path_dim_stations, path_dim_calendar],
             snapshots_root_dir=root_snapshots,
             run_id=run_id,
         )
-        data_snapshot_dir = str(saved_snapshot_path)
+        data_snapshot_dir = _to_portable_path(saved_snapshot_path)
 
     metadata = {
         "run_id": run_id,
@@ -444,7 +455,7 @@ def train_and_save_models(
         "random_state": RANDOM_STATE,
         "max_n_estimators": MAX_N_ESTIMATORS,
         "horizons_hours": horizons,
-        "gold_dir": str(gold_dir),
+        "gold_dir": _to_portable_path(gold_dir),
         "data_snapshot_dir": data_snapshot_dir,
         "history_file": HISTORY_FILENAME,
         "data_sha256": data_hashes,
@@ -489,20 +500,19 @@ def train_and_save_models(
 
 
 def parse_args() -> argparse.Namespace:
-    root_dir = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(
         description="Entrena los modelos LightGBM multi-horizonte de SmartRebalance ZGZ."
     )
     parser.add_argument(
         "--gold-dir",
         type=Path,
-        default=root_dir / "data" / "gold",
+        default=ROOT_DIR / "data" / "gold",
         help="Directorio de entrada con la capa Gold (por defecto: data/gold).",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=root_dir / "models" / "lgbm_v1",
+        default=ROOT_DIR / "models" / "lgbm_v1",
         help="Directorio de salida para modelos, metadata.json e historial (por defecto: models/lgbm_v1).",
     )
     parser.add_argument(
@@ -513,7 +523,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--snapshots-dir",
         type=Path,
-        default=root_dir / "data" / "snapshots_train",
+        default=ROOT_DIR / "data" / "snapshots_train",
         help="Directorio raíz para los snapshots de entrenamiento (por defecto: data/snapshots_train).",
     )
     return parser.parse_args()

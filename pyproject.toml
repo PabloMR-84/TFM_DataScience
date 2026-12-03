@@ -38,6 +38,7 @@ notebooks = [
 ]
 
 [project.scripts]
+smartrebalance-etl = "etl.cli:main"
 smartrebalance-train = "modeling.train:main"
 smartrebalance-predict = "modeling.predict:main"
 smartrebalance-agent = "agent.cli:main"
