@@ -8,6 +8,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-03
+
 ### Added
 - **CLI y orquestación empaquetada del pipeline ETL (`src/etl/cli.py`, `pyproject.toml`):** Migración de la secuencia ETL (Bronze → Silver → Gold) desde `scripts/main_BBDD.py` a `src/etl/cli.py`, exponiendo `run_etl_pipeline()` para invocación programática desde otros scripts u orquestadores y el *entry point* CLI `smartrebalance-etl` con soporte para ejecución interactiva o desatendida (`--auto-confirm`, `--force-download`/`--no-force-download`, `--sync-github`/`--no-sync-github`, `--remote-branch`, `--rebuild-routing-matrix`/`--no-rebuild-routing-matrix` y `--force-download-graph`).
 
