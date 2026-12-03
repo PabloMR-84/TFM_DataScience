@@ -62,3 +62,19 @@ SATURATION_ALERT_THRESHOLDS: dict[int, float] = {
     2: 0.70,
     3: 0.65,
 }
+
+# ==============================================================================
+# POLÍTICA ADAPTATIVA EN CASCADA (TIER 1 CRÍTICO / TIER 2 SUAVE / TIER 3 VALLE)
+# ==============================================================================
+# Nivel 2: Donantes secundarios cuando hay sequía de estaciones saturadas (ej. tardes 13-20h)
+SOFT_DONOR_MIN_OCCUPANCY: float = 0.55       # Ocupación efectiva y real mínima para donar
+SOFT_DONOR_MIN_PRED_OCC: float = 0.45        # No drenar estaciones que van a vaciarse pronto
+SOFT_DONOR_TARGET_OCC: float = 0.45          # Deja colchón cercano al 45% en la donante suave
+SOFT_DONOR_MIN_BIKES_LEFT: int = 5           # Bicis mínimas que deben quedar en la estación
+SOFT_DONOR_SUPPLY_PER_VAN: int = 20          # Umbral de oferta Tier 1 por furgoneta activa
+SOFT_DONOR_MIN_RECEIVER_BIKES: int = 30      # Demanda mínima de reposición para activar Tier 2
+
+# Nivel 3: Modo Valle (ajuste fino si hay pocas estaciones críticas en toda la ciudad)
+VALLEY_MIN_TIER1_STATIONS: int = 30
+VALLEY_LOW_THRESHOLD: float = 0.35
+VALLEY_HIGH_THRESHOLD: float = 0.65

@@ -1,6 +1,6 @@
 # TFM_DataScience — SmartRebalance ZGZ
 
-**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación para anticipar vaciados y llenados, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$ y la preparación de entradas para la optimización logística de la flota de rebalanceo (6 furgonetas de 22 plazas en operación 24 horas).
+**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos) y un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas).
 
 ---
 
@@ -12,14 +12,15 @@ El repositorio sigue una arquitectura modular estándar (*src-layout*) que separ
 TFM/
 ├── .github/workflows/    # Automatización de captura periódica cada 10 min (GitHub Actions)
 ├── assets/               # Imágenes y recursos visuales para la documentación
-├── data/                 # Capas Medallón (raw, silver, gold), predicciones y snapshots congelados
+├── data/                 # Capas Medallón (raw, silver, gold), predicciones, rutas y snapshots
 ├── docs/                 # Documentación técnica y memoria de entregas del TFM
+├── logs/                 # Trazabilidad JSONL: LLMOps (agent_decisions) y flota (fleet_history)
 ├── models/               # Modelos entrenados (locales) y metadatos versionados (metadata.json + SHA-256)
-├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP, saturación y agente LLM
-├── scripts/              # Orquestadores ejecutables (ETL, entrenamiento e inferencia batch)
-├── src/                  # Código fuente empaquetado del proyecto (etl/ y modeling/)
+├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP, agente LLM y rutas
+├── scripts/              # Orquestadores ejecutables (ETL, train, predict, route y dispatch)
+├── src/                  # Código fuente empaquetado (etl/, modeling/, agent/, routing/, orchestration/)
 ├── .env                  # Variables de entorno locales (BIZI_API_KEY y GEMINI_API_KEY, ignorado en Git)
-├── .gitignore            # Exclusiones de control de versiones (binarios, datos vivos, caché)
+├── .gitignore            # Exclusiones de control de versiones (binarios, datos vivos, caché, logs)
 ├── CHANGELOG.md          # Registro cronológico de versiones y cambios
 ├── CONTRIBUTING.md       # Guía y convenciones de contribución al repositorio
 ├── extract.py            # Script ligero de captura automatizada (GitHub Actions)
@@ -29,7 +30,7 @@ TFM/
 └── requirements.txt      # Listado de dependencias del entorno
 ```
 
-> **Documentación detallada por módulo:** Consulta los `README.md` específicos dentro de `data/`, `notebooks/`, `scripts/`, `src/` y `models/` para ver esquemas de datos, contratos de entrada/salida y detalles de implementación.
+> **Documentación detallada por módulo:** Consulta los `README.md` específicos dentro de `data/`, `notebooks/`, `scripts/`, `src/` y `models/` para ver esquemas de datos, matriz de turnos de 8 horas, política en cascada, contratos de entrada/salida y referencia completa de comandos CLI.
 
 ---
 
@@ -42,7 +43,7 @@ TFM/
 
 ### 2. Creación del entorno virtual e instalación de dependencias
 
-Desde la raíz del proyecto (`TFM/`), crea y activa un entorno virtual e instala el proyecto en **modo editable** (`-e .`) para registrar los paquetes internos (`etl` y `modeling`) y los comandos CLI definidos en `pyproject.toml`:
+Desde la raíz del proyecto (`TFM/`), crea y activa un entorno virtual e instala el proyecto en **modo editable** (`-e .`) para registrar los cinco paquetes internos (`etl`, `modeling`, `agent`, `routing`, `orchestration`) y los comandos CLI definidos en `pyproject.toml`:
 
 ```bash
 # 1. Crear el entorno virtual
@@ -69,30 +70,52 @@ pip install -e ".[notebooks]"
 
 ## Ejecución Rápida (Pipelines)
 
-Los flujos de datos, entrenamiento e inferencia están desacoplados y se ejecutan desde la raíz del proyecto (`TFM/`):
+Todos los flujos están desacoplados y se ejecutan desde la raíz del proyecto (`TFM/`), tanto mediante `python scripts/...` como a través de sus *entry points* CLI:
 
 ### 1. Pipeline ETL (*Bronze -> Silver -> Gold*)
-Regenera las capas `data/silver/` y `data/gold/` a partir del histórico local y la API de DatosBizi:
+Sincroniza el histórico, procesa las capas `data/silver/` y `data/gold/` y reutiliza la caché de la matriz viaria (`dim_station_distances.parquet`):
 ```bash
 python scripts/main_BBDD.py
+# o mediante CLI:
+smartrebalance-etl
 ```
 
 ### 2. Entrenamiento del Modelo Predictivo (LightGBM `+1h`, `+2h`, `+3h`)
-Lee `data/gold/`, calcula el hash **SHA-256** de los datos de entrada, entrena los modelos multi-horizonte, calibra automáticamente los umbrales de alerta de saturación sobre Validación (`df_val`) y guarda los artefactos y `metadata.json` en `models/lgbm_v1/`:
+Lee `data/gold/`, calcula el hash **SHA-256**, entrena los modelos multi-horizonte, calibra en Validación (`df_val`) los umbrales óptimos de saturación y guarda artefactos, `metadata.json`, `training_history.jsonl` y el *snapshot* local en `data/snapshots_train/`:
 ```bash
 python scripts/train_model.py
-# o mediante el entry point CLI:
+# o mediante CLI:
 smartrebalance-train
 ```
 
 ### 3. Inferencia Batch (Predicciones y Alertas)
-Carga los modelos serializados y los umbrales calibrados de `metadata.json` sin reentrenar y exporta las predicciones continuas junto con las banderas de alerta de vaciado/saturación a `data/predictions/predictions_lgbm.parquet`:
+Carga los modelos serializados y umbrales calibrados sin reentrenar y exporta las predicciones y banderas de alerta a `data/predictions/predictions_lgbm.parquet`:
 ```bash
-# Ventana reciente por defecto (últimas 72 horas)
+# Ventana reciente por defecto (últimas 72 horas, recomendada para criticidad causal)
 python scripts/predict_model.py
 
-# Solo el instante más reciente capturado (modo tiempo real)
+# Solo el instante más reciente capturado
 smartrebalance-predict --latest-only
+```
+
+### 4. Optimización Prescriptiva de Rutas (Ciclo Único)
+Consulta al agente LLM (`src/agent/`) para fijar $\tau_{\text{mode}}$ (o acepta `--tau-mode` manual), aplica los turnos continuos de 8 horas y la política en cascada de 3 niveles, y genera rutas JSON + mapa interactivo Folium (Esri/IGN):
+```bash
+python scripts/plan_routes.py
+# Prueba rápida sin llamar al LLM:
+smartrebalance-route --tau-mode 0.60
+```
+
+### 5. Despacho Operativo End-to-End en Bloque (v1)
+Orquestador principal que encadena en un solo comando **ETL rápido -> Inferencia LightGBM -> Agente LLM -> OR-Tools** y gestiona automáticamente el estado vivo de la flota (`fleet_state.json`) y su trazabilidad acumulativa (`fleet_history.jsonl`):
+```bash
+# Operación normal en producción (data/routes/)
+python scripts/run_dispatch.py
+# o mediante CLI:
+smartrebalance-dispatch
+
+# Prueba limpia aislada en data/routes_test/ desde el garaje de Cogullada
+python scripts/run_dispatch.py --output-dir data/routes_test --clean-output
 ```
 
 ---
@@ -124,7 +147,7 @@ Para realizar descargas en vivo de datasets extensos (como el histórico macro e
 
 ### Pasos para obtener la clave de API de Google Gemini (`GEMINI_API_KEY`):
 
-El agente autónomo encargado de regular el parámetro $\tau_{\text{mode}}$ (`notebooks/agente_tau.ipynb`) utiliza los modelos de Google Gemini (`gemini-3.5-flash-lite` y `gemini-3.5-flash` como respaldo), por lo que requiere una clave de API de Google AI Studio.
+El agente autónomo encargado de regular el parámetro $\tau_{\text{mode}}$ (`src/agent/` y `notebooks/agente_tau.ipynb`) utiliza los modelos de Google Gemini (`gemini-3.5-flash-lite` y `gemini-3.5-flash` como respaldo), por lo que requiere una clave de API de Google AI Studio.
 
 1. **Acceder a Google AI Studio:**  
    Abre el navegador y dirígete al panel de claves de API: [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey).

@@ -8,6 +8,21 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Added
+- **Orquestador operativo end-to-end (`src/orchestration/dispatch.py`, `src/orchestration/__init__.py`, `scripts/run_dispatch.py`):** Despacho unificado de flota en bloque (`smartrebalance-dispatch`) que encadena ETL rápido (con caché de APIs y matriz viaria), inferencia *batch* LightGBM (`72h`), detección automática de origen (`depot` vs. `fleet_state.json`), regulación autónoma con el agente LLM, optimización CVRPPD con OR-Tools y registro acumulativo de trazabilidad en `fleet_history.jsonl`. Incluye aislamiento de pruebas (`--output-dir`, `--clean-output`, `--reset-depot`, `--skip-etl`, `--skip-predict`, `--full-fleet`, `--no-cascade`).
+- **Calendario de turnos continuos de 8 horas (`src/routing/shifts.py`):** Implementación de `SHIFT_SCHEDULES`, `resolve_shift_fleet_plan()` y `split_fleet_by_shift()` con inicios escalonados sin turnos partidos, calibrado sobre 33 días reales de Zaragoza (`WEEKDAY`: 13 turnos continuos / 104 h-furgoneta, `-27,8 %` vs. 6 vans fijas 24 h; `WEEKEND`: 10 turnos continuos / 80 h-furgoneta, `-44,4 %`), manteniendo la persistencia de las 6 furgonetas en `fleet_state.json` (activas en turno + reserva/taller).
+- **Política adaptativa en cascada de 3 niveles (`src/routing/demand.py`, `src/routing/config.py`):** Extensión de `build_station_demands()` con jerarquía estricta de `drop_penalty` en OR-Tools:
+  - *Nivel 1 (Tier 1 Crítico):* Estaciones bajo `20 %` o sobre el umbral calibrado de saturación.
+  - *Nivel 2 (Tier 2 Donantes Suaves):* Activación automática ante sequía de estaciones saturadas (ej. tardes laborables `13:00–20:00`), habilitando recogida controlada en estaciones `>= 55 %` sin riesgo de vaciado (`pred >= 45 %`, mínimo 5 bicis remanentes) para evitar furgonetas ociosas.
+  - *Nivel 3 (Modo Valle):* Ajuste fino con horizonte `+2h/+3h` y banda `[0.35, 0.65]` cuando existen menos de 30 estaciones críticas Tier 1.
+
+### Changed
+- **Integración de turnos y cascada en el motor de rutas (`src/routing/cli.py`, `src/routing/__init__.py`):** Activación por defecto del calendario de turnos continuos de 8 h (`use_shift_schedule=True`) y de la política en cascada (`enable_cascade=True`), con *flags* de anulación `--full-fleet` y `--no-cascade`, y exportación pública de utilidades de turnos para consumo directo desde el futuro frontal en Streamlit.
+- **Mapas base Folium sin bloqueo 403 ni API key (`src/routing/export.py`):** Sustitución de OpenStreetMap/CartoDB por **Esri World Light Gray** (por defecto, alto contraste para las rutas) y **Callejero IGN España** (capa alternativa seleccionable), compatibles tanto con apertura local (`file://`) como con Streamlit.
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `requirements.txt`, `README.md`, `src/README.md`, `scripts/README.md`, `data/README.md`, `.gitignore`):** Actualización a versión `0.5.0`, registro del *entry point* CLI `smartrebalance-dispatch`, consolidación del manual operativo de `run_dispatch.py` dentro de `scripts/README.md`, documentación de la arquitectura en cascada y matriz de turnos de 8 h en `src/README.md`, sincronización de `README.md` y `data/README.md`, y protección de `data/routes*/` y `.streamlit/secrets.toml` en `.gitignore`.
+
 ## [0.4.3] - 2026-12-03
 
 ### Added

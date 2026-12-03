@@ -97,7 +97,7 @@ shap==0.54.1
 shapely==2.2.0
 six==1.17.0
 slicer==0.0.8
--e git+https://github.com/PabloMR-84/TFM_DataScience@cf6ce94daa12da47762dd1bddc4b68831778bd6a#egg=smartrebalance_zgz
+-e git+https://github.com/PabloMR-84/TFM_DataScience@2fd02a6f538035dd73fecfcfede53b7903f60e3a#egg=smartrebalance_zgz
 sniffio==1.3.1
 SQLAlchemy==2.1.9
 stack-data==0.6.3

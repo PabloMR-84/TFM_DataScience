@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smartrebalance_zgz"
-version = "0.4.3"
-description = "Pipeline ETL, modelado predictivo, agente LLM y optimización de rutas para Bizi Zaragoza"
+version = "0.5.0"
+description = "Pipeline ETL, modelado predictivo, agente LLM, optimización de rutas y orquestación operativa para Bizi Zaragoza"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -43,6 +43,7 @@ smartrebalance-train = "modeling.train:main"
 smartrebalance-predict = "modeling.predict:main"
 smartrebalance-agent = "agent.cli:main"
 smartrebalance-route = "routing.cli:main"
+smartrebalance-dispatch = "orchestration.dispatch:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

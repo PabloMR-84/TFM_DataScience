@@ -17,6 +17,7 @@ from routing.config import (
     DEFAULT_GRAPH_PATH,
     DEFAULT_PREDICTIONS_PATH,
     MAX_ROUTE_DURATION_MIN,
+    NUM_VEHICLES,
     ROOT_DIR,
     ROUTES_OUTPUT_DIR,
     SOLVER_TIME_LIMIT_SEC,
@@ -30,6 +31,7 @@ from routing.export import (
     save_route_plan_json,
 )
 from routing.network import load_road_network
+from routing.shifts import resolve_shift_fleet_plan, split_fleet_by_shift
 from routing.solver import (
     build_default_depot_fleet_state,
     build_virtual_fleet_state,
@@ -51,10 +53,22 @@ def _infer_regimen(tau: float) -> Literal["REACTIVO", "HIBRIDO", "PREDICTIVO"]:
     return "PREDICTIVO"
 
 
+def _extract_day_type_at_ts(df_predictions: pd.DataFrame, ts_real: pd.Timestamp) -> Optional[str]:
+    """Obtiene day_type_effective (incluye festivos de Zaragoza) desde predicciones si existe."""
+    if "day_type_effective" not in df_predictions.columns:
+        return None
+    ts_col = pd.to_datetime(df_predictions["timestamp"], utc=False)
+    sub = df_predictions.loc[ts_col == ts_real, "day_type_effective"].dropna()
+    if sub.empty:
+        return None
+    val = str(sub.iloc[0]).upper()
+    return val if val in ("WEEKDAY", "WEEKEND") else None
+
+
 def parse_args() -> argparse.Namespace:
     now_iso = datetime.now(ZoneInfo(TIMEZONE)).isoformat(timespec="seconds")
     parser = argparse.ArgumentParser(
-        description="Ejecuta un ciclo de optimización de rutas CVRPPD para las 6 furgonetas de Bizi Zaragoza."
+        description="Ejecuta un ciclo de optimización de rutas CVRPPD para la flota de Bizi Zaragoza."
     )
     parser.add_argument(
         "--timestamp",
@@ -79,6 +93,16 @@ def parse_args() -> argparse.Namespace:
         "--return-to-base",
         action="store_true",
         help="Si se activa, añade el trayecto de regreso al garaje de Cogullada tras la última parada.",
+    )
+    parser.add_argument(
+        "--full-fleet",
+        action="store_true",
+        help="Desactiva el escalonamiento de turnos de 8h y fuerza las 6 furgonetas activas.",
+    )
+    parser.add_argument(
+        "--no-cascade",
+        action="store_true",
+        help="Desactiva los niveles 2 y 3 (donantes suaves y modo valle) y usa solo Tier 1 estricto.",
     )
     parser.add_argument(
         "--tau-mode",
@@ -172,6 +196,8 @@ def run_single_cycle(
     max_route_min: int = MAX_ROUTE_DURATION_MIN,
     time_limit_sec: int = SOLVER_TIME_LIMIT_SEC,
     generate_map: bool = True,
+    use_shift_schedule: bool = True,
+    enable_cascade: bool = True,
 ):
     """Ejecuta un ciclo completo de planificación de rutas y persiste los artefactos."""
     # 1. Determinar tau_mode (override manual o agente LLM autónomo)
@@ -202,19 +228,47 @@ def run_single_cycle(
             horizonte,
         )
 
-    # 2. Estado inicial de la flota
+    # 2. Estado inicial completo de las 6 furgonetas
     if start_mode == "depot":
-        fleet_state = build_default_depot_fleet_state()
+        full_fleet_state = build_default_depot_fleet_state()
     elif start_mode == "virtual":
-        fleet_state = build_virtual_fleet_state()
+        full_fleet_state = build_virtual_fleet_state()
     else:
         if fleet_state_in is None:
             raise ValueError("Debes indicar --fleet-state-in cuando --start-mode es 'fleet_state'.")
-        fleet_state = load_fleet_state_json(fleet_state_in)
+        full_fleet_state = load_fleet_state_json(fleet_state_in)
 
-    # 3. Carga de datos, red viaria y demanda neta
+    # 3. Carga de datos, resolución de turno continuo de 8h y red viaria
     df_predictions = pd.read_parquet(predictions_path)
     df_stations = pd.read_parquet(dim_stations_path)
+
+    ts_preview = pd.Timestamp(timestamp_iso)
+    day_type_eff = _extract_day_type_at_ts(df_predictions, ts_preview)
+
+    if use_shift_schedule:
+        shift_info = resolve_shift_fleet_plan(ts_preview, day_type_effective=day_type_eff)
+        active_vans_count = shift_info["active_vans"]
+        active_fleet, standby_fleet = split_fleet_by_shift(full_fleet_state, active_vans_count)
+        logger.info(
+            "Turno continuo 8h (%s %02d:00): %d/%d furgonetas activas (%d en reserva/taller) | %s",
+            shift_info["day_type"],
+            shift_info["hour"],
+            active_vans_count,
+            NUM_VEHICLES,
+            shift_info["standby_vans"],
+            " + ".join(shift_info["active_shifts"]),
+        )
+    else:
+        shift_info = {
+            "day_type": day_type_eff or ("WEEKEND" if ts_preview.dayofweek >= 5 else "WEEKDAY"),
+            "hour": int(ts_preview.hour),
+            "active_vans": len(full_fleet_state),
+            "standby_vans": 0,
+            "active_shifts": ["Flota completa (--full-fleet)"],
+        }
+        active_fleet = full_fleet_state
+        standby_fleet = []
+
     network = load_road_network(
         distances_path=distances_path,
         dim_stations_path=dim_stations_path,
@@ -227,13 +281,15 @@ def run_single_cycle(
         tau_mode=tau_mode,
         horizonte_prioritario=horizonte,
         metadata_path=metadata_path,
+        num_active_vehicles=len(active_fleet),
+        enable_cascade=enable_cascade,
     )
 
-    # 4. Resolución CVRPPD con OR-Tools
+    # 4. Resolución CVRPPD con OR-Tools sobre la flota activa del turno
     plan = solve_cvrppd(
         candidates_df=candidates_df,
         network=network,
-        fleet_state=fleet_state,
+        fleet_state=active_fleet,
         timestamp_objetivo=ts_real,
         tau_mode=tau_mode,
         regimen=regimen,
@@ -244,10 +300,11 @@ def run_single_cycle(
         time_limit_sec=time_limit_sec,
     )
 
-    # 5. Exportación de artefactos
+    # 5. Exportación de artefactos (fleet_state.json conserva siempre las 6 furgonetas)
     output_dir.mkdir(parents=True, exist_ok=True)
     plan_path = save_route_plan_json(plan, output_dir / f"{plan.plan_id}.json")
-    state_path = save_fleet_state_json(plan.final_fleet_state, output_dir / "fleet_state.json")
+    persisted_fleet_state = list(plan.final_fleet_state) + list(standby_fleet)
+    state_path = save_fleet_state_json(persisted_fleet_state, output_dir / "fleet_state.json")
 
     map_path = None
     if generate_map:
@@ -255,17 +312,22 @@ def run_single_cycle(
             plan=plan,
             output_path=output_dir / f"{plan.plan_id}.html",
             graph_path=graph_path,
-            initial_fleet_state=fleet_state,
+            initial_fleet_state=active_fleet,
         )
 
     # Resumen por consola
     k = plan.kpis
+    n_scheduled = len(active_fleet)
     print("\n" + "=" * 72)
     print(f"PLAN DE RUTAS GENERADO: {plan.plan_id}")
     print(f"Timestamp: {plan.timestamp_objetivo} | tau={plan.tau_mode:.2f} ({plan.regimen}, {plan.horizonte_prioritario})")
-    print(f"Origen: {plan.start_mode} ({plan.depot_address}) | Regreso a base: {plan.return_to_base}")
+    print(f"Turno 8h : {shift_info['day_type']} | {' + '.join(shift_info['active_shifts'])}")
+    print(f"Origen   : {plan.start_mode} ({plan.depot_address}) | Regreso a base: {plan.return_to_base}")
     print("-" * 72)
-    print(f"Furgonetas activas : {k.active_vehicles}/6 | Paradas: {k.total_stops} (candidatas: {k.stations_candidates})")
+    print(
+        f"Furgonetas activas : {k.active_vehicles}/{n_scheduled} en turno "
+        f"({shift_info['standby_vans']} en reserva/taller) | Paradas: {k.total_stops} (candidatas: {k.stations_candidates})"
+    )
     print(f"Bicis movidas      : {k.total_bikes_moved} (PICKUP: {k.total_pickups} | DROPOFF: {k.total_dropoffs})")
     print(f"Aproximación media : {k.avg_approach_time_min:.1f} min | Ruta máx: {k.max_route_duration_min:.1f} min (límite {max_route_min} min)")
     print(f"Distancia total    : {k.total_distance_km:.2f} km (Aprox: {k.total_approach_distance_km:.2f} km | Ruta: {k.total_route_distance_km:.2f} km)")
@@ -294,6 +356,8 @@ def main() -> None:
         max_route_min=args.max_route_min,
         time_limit_sec=args.time_limit_sec,
         generate_map=not args.no_map,
+        use_shift_schedule=not args.full_fleet,
+        enable_cascade=not args.no_cascade,
     )
 
 
