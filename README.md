@@ -1,16 +1,18 @@
 # TFM_DataScience — SmartRebalance ZGZ
 
-**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos) y un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas).
+**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos), un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas) y un **panel operativo interactivo en Streamlit** con mapas calle a calle y auditoría LLMOps.
 
 ---
 
 ## Estructura del Proyecto
 
-El repositorio sigue una arquitectura modular estándar (*src-layout*) que separa la ingesta, la lógica empaquetada, los scripts ejecutables, los artefactos entrenados y la experimentación. Cada carpeta principal incluye su propio `README.md` con el detalle técnico de su contenido:
+El repositorio sigue una arquitectura modular estándar (*src-layout*) que separa la ingesta, la lógica empaquetada, los scripts ejecutables, el frontal web, los artefactos entrenados y la experimentación. Cada carpeta principal incluye su propio `README.md` con el detalle técnico de su contenido:
 
 ```text
 TFM/
 ├── .github/workflows/    # Automatización de captura periódica cada 10 min (GitHub Actions)
+├── .streamlit/           # Tema visual (config.toml) y secretos locales (secrets.toml, ignorado en Git)
+├── app/                  # Frontal operativo en Streamlit (streamlit_app.py, backend.py, views/)
 ├── assets/               # Imágenes y recursos visuales para la documentación
 ├── data/                 # Capas Medallón (raw, silver, gold), predicciones, rutas y snapshots
 ├── docs/                 # Documentación técnica y memoria de entregas del TFM
@@ -60,17 +62,20 @@ source .venv/Scripts/activate
 # 3. Instalar el paquete local y sus dependencias de producción en modo editable
 pip install -e .
 
-# (Opcional) Instalar dependencias adicionales para ejecutar los notebooks (Optuna, SHAP, XGBoost, gráficos)
-pip install -e ".[notebooks]"
+# 4. Instalar dependencias del panel operativo web (Streamlit + Plotly)
+pip install -e ".[app]"
+
+# (Opcional) Instalar también dependencias para ejecutar los notebooks (Optuna, SHAP, XGBoost, gráficos)
+pip install -e ".[app,notebooks]"
 ```
 
 *(Como alternativa, también puedes instalar el entorno completo mediante `pip install -r requirements.txt` seguido de `pip install -e .`).*
 
 ---
 
-## Ejecución Rápida (Pipelines)
+## Ejecución Rápida (Pipelines y Panel Web)
 
-Todos los flujos están desacoplados y se ejecutan desde la raíz del proyecto (`TFM/`), tanto mediante `python scripts/...` como a través de sus *entry points* CLI:
+Todos los flujos están desacoplados y se ejecutan desde la raíz del proyecto (`TFM/`), tanto mediante `python scripts/...` como a través de sus *entry points* CLI o el panel web:
 
 ### 1. Pipeline ETL (*Bronze -> Silver -> Gold*)
 Sincroniza el histórico, procesa las capas `data/silver/` y `data/gold/` y reutiliza la caché de la matriz viaria (`dim_station_distances.parquet`):
@@ -118,9 +123,15 @@ smartrebalance-dispatch
 python scripts/run_dispatch.py --output-dir data/routes_test --clean-output
 ```
 
+### 6. Panel Operativo Interactivo (Streamlit)
+Interfaz web para el jefe de turno conectada directamente a `src/orchestration/` y `src/routing/`. Permite lanzar ciclos desde Cogullada o encadenados (`fleet_state.json`), alternar entre entorno de pruebas (`data/routes_test/`) y producción (`data/routes/`), consultar la justificación del agente LLM o aplicar un *override* manual de $\tau_{\text{mode}}$, visualizar el mapa interactivo (Esri + IGN), revisar los turnos continuos de 8 horas (incluyendo unidades en reserva/taller) y auditar el histórico de flota y LLMOps con gráficos **Plotly**:
+```bash
+streamlit run app/streamlit_app.py
+```
+
 ---
 
-## Configuración de Credenciales y Entorno (`.env`)
+## Configuración de Credenciales y Entorno (`.env` y Streamlit)
 
 El proyecto requiere claves de API locales para la descarga en vivo desde DatosBizi (`BIZI_API_KEY`) y para la ejecución del agente autónomo de regulación de $\tau_{\text{mode}}$ basado en Google Gemini (`GEMINI_API_KEY`).
 
@@ -161,7 +172,7 @@ El agente autónomo encargado de regular el parámetro $\tau_{\text{mode}}$ (`sr
 4. **Copiar la clave:**  
    Copia la clave alfanumérica generada que aparecerá en pantalla y guárdala en un lugar seguro.
 
-### Configuración del archivo local `.env`:
+### Configuración del archivo local `.env` (y opcional `.streamlit/secrets.toml`):
 
 Crea o edita un archivo llamado `.env` ubicado en la raíz del proyecto (`TFM/.env`) y añade tus claves con la siguiente sintaxis:
 
@@ -170,7 +181,14 @@ BIZI_API_KEY=tu_clave_datosbizi_aqui
 GEMINI_API_KEY=tu_clave_gemini_aqui
 ```
 
+Para el panel web de Streamlit, `app/backend.py` lee automáticamente `.env` y, opcionalmente, admite `.streamlit/secrets.toml` (en formato TOML con comillas dobles, también ignorado en `.gitignore`):
+
+```toml
+GEMINI_API_KEY = "tu_clave_gemini_aqui"
+BIZI_API_KEY = "tu_clave_datosbizi_aqui"
+```
+
 > **Nota de Seguridad e Integridad:**
-> * El archivo `.env` se encuentra ignorado en `.gitignore` para evitar que las credenciales personales se suban al repositorio remoto.
+> * Tanto `.env` como `.streamlit/secrets.toml` se encuentran ignorados en `.gitignore` para evitar que las credenciales personales se suban al repositorio remoto.
 > * Si ejecutas el pipeline ETL sin `BIZI_API_KEY`, el sistema utilizará el **modo de ejecución offline**, cargando los archivos locales previamente descargados en la carpeta `data/raw/` sin interrumpir el funcionamiento.
 > * La clave `GEMINI_API_KEY` es necesaria para ejecutar el agente LLM de regulación de $\tau_{\text{mode}}$; en caso de fallo de conectividad o cuota durante la operación, el grafo cuenta con un **fallback determinista** para no bloquear el cálculo de rutas.
