@@ -8,6 +8,19 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-08
+
+### Added
+- **Pipeline de reentrenamiento y promoción *Champion vs. Challenger* (`src/modeling/retrain.py`, `scripts/retrain_model.py`, `pyproject.toml`):** Implementación del flujo *end-to-end* (`run_retrain_and_promote()`, *entry point* CLI `smartrebalance-retrain`) que sincroniza históricos desde GitHub, regenera las capas Silver/Gold de forma desatendida, entrena un modelo **Challenger** aislado en `models/lgbm_candidate/`, evalúa el **Champion** vigente (`models/lgbm_v1/`) sobre el mismo `df_test` reciente y lo promueve únicamente si mejora el **MAE ponderado** (`+1h`: 50 %, `+2h`: 35 %, `+3h`: 15 %) por encima de `--min-improvement` (`0,0005`), archivando el modelo previo en `models/archive/` y auditando el veredicto en `training_history.jsonl`.
+
+### Changed
+- **Reentrenamiento y promoción del modelo campeón con 39 días (`models/lgbm_v1/metadata.json`, `models/lgbm_v1/training_history.jsonl`):** Ejecución del flujo *Champion vs. Challenger* sobre `1.410.636` filas (`31 oct – 08 dic 2026`), superando al modelo anterior en los tres horizontes (`Test MAE = 0,0893 / 0,1159 / 0,1281` vs. `0,0903 / 0,1170 / 0,1302`; mejora ponderada de `+0,00120`; `F1 Sat. Calib. = 0,5598 / 0,4569 / 0,4060` con umbrales `73 % / 68 % / 67 %`) y promoviéndolo automáticamente a producción.
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `models/README.md`, `scripts/README.md`, `src/README.md`, `.gitignore`):** Actualización a versión `0.6.2`, documentación de `retrain.py`, del CLI `smartrebalance-retrain` y de la *Model Card* actualizada a 39 días, y exclusión de `models/lgbm_candidate/` y `models/archive/` en `.gitignore`.
+
+### Fixed
+- **Exclusión de registros `UNAVAILABLE` con `NaN` en características (`src/modeling/features.py`):** Incorporación del filtro `occupancy_pct.notna()` en `prepare_observed_base()` para descartar capturas sin dato ni patrón basal (`0,06 %` de Gold) antes de calcular retardos o métricas Naive, evitando `ValueError: Input contains NaN`.
+- **Compatibilidad de limpieza en Windows / Google Drive (`src/modeling/retrain.py`):** Sustitución de `shutil.rmtree()` por `_clear_directory_files()` al vaciar `models/lgbm_candidate/` para evitar bloqueos `PermissionError: [WinError 5]` en carpetas sincronizadas.
+
 ## [0.6.1] - 2026-12-08
 
 ### Added
