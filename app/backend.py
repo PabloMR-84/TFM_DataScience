@@ -11,6 +11,10 @@ import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
+import hashlib
+import hmac
+from urllib.parse import quote, unquote
+
 from orchestration.dispatch import resolve_history_log_path, run_dispatch_cycle
 from routing.config import (
     DEFAULT_PREDICTIONS_PATH,
@@ -26,6 +30,7 @@ from routing.shifts import resolve_shift_fleet_plan, split_fleet_by_shift
 ROUTES_TEST_DIR: Path = ROOT_DIR / "data" / "routes_test"
 AGENT_LOG_PATH: Path = ROOT_DIR / "logs" / "agent_decisions.jsonl"
 MODEL_METADATA_PATH: Path = ROOT_DIR / "models" / "lgbm_v1" / "metadata.json"
+FLEET_OPERATORS_PATH: Path = ROOT_DIR / "data" / "fleet" / "fleet_operators.json"
 
 STANDBY_LABEL: str = (
     "En reserva / Mantenimiento preventivo (retirada de averiadas / recarga en base)"
@@ -35,7 +40,7 @@ STANDBY_LABEL: str = (
 def configure_runtime_secrets() -> dict[str, bool]:
     """Inyecta secretos desde st.secrets en os.environ con respaldo en .env."""
     load_dotenv(ROOT_DIR / ".env")
-    for key in ("GEMINI_API_KEY", "BIZI_API_KEY"):
+    for key in ("GEMINI_API_KEY", "BIZI_API_KEY", "ADMIN_PASSWORD"):
         if not os.environ.get(key):
             try:
                 if key in st.secrets:
@@ -94,7 +99,7 @@ def load_latest_plan_artifacts(
         return None, None, None, None
 
     json_files = sorted(
-        output_dir.glob("route_*.json"),
+        output_dir.rglob("route_*.json"),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -176,6 +181,56 @@ def load_model_metadata(metadata_path: Path = MODEL_METADATA_PATH) -> Optional[d
         return None
 
 
+def resolve_van_operators(
+    day_type: str,
+    hour: int,
+    operators_path: Path = FLEET_OPERATORS_PATH,
+) -> dict[str, str]:
+    """Devuelve {vehicle_id: 'VAN_01 · Nombre'} según turno activo, o 'VAN_01' por defecto."""
+    default_labels = {f"VAN_{i:02d}": f"VAN_{i:02d}" for i in range(1, NUM_VEHICLES + 1)}
+    if not operators_path.exists():
+        return default_labels
+
+    try:
+        raw = json.loads(operators_path.read_text(encoding="utf-8"))
+        day_cfg = raw.get(day_type, {})
+        if not isinstance(day_cfg, dict):
+            return default_labels
+
+        active_shift_names: list[str] = []
+        if day_type == "WEEKDAY":
+            if hour >= 22 or hour < 6:
+                active_shift_names.append("Noche")
+            if 6 <= hour < 14:
+                active_shift_names.append("Mañana Base")
+            if 7 <= hour < 15:
+                active_shift_names.append("Refuerzo Mañana")
+            if 14 <= hour < 22:
+                active_shift_names.append("Tarde")
+        else:
+            if 0 <= hour < 8:
+                active_shift_names.append("Noche")
+            if 8 <= hour < 16:
+                active_shift_names.append("Mañana")
+            if 13 <= hour < 21:
+                active_shift_names.append("Refuerzo Ocio")
+            if 16 <= hour < 24:
+                active_shift_names.append("Tarde-Noche")
+
+        for shift_name in active_shift_names:
+            shift_map = day_cfg.get(shift_name, {})
+            if not isinstance(shift_map, dict):
+                continue
+            for vid in list(default_labels.keys()):
+                op_name = str(shift_map.get(vid, "")).strip()
+                if op_name:
+                    default_labels[vid] = f"{vid} · {op_name}"
+    except Exception:
+        return default_labels
+
+    return default_labels
+
+
 def get_shift_overview(plan: RoutePlan) -> dict[str, Any]:
     """Calcula el resumen del turno continuo de 8 h y separa flota activa vs. en reserva."""
     ts = pd.Timestamp(plan.timestamp_objetivo)
@@ -194,6 +249,11 @@ def get_shift_overview(plan: RoutePlan) -> dict[str, Any]:
         all_ids = [f"VAN_{i:02d}" for i in range(1, NUM_VEHICLES + 1)]
         standby_ids = [vid for vid in all_ids if vid not in active_ids]
 
+    van_labels = resolve_van_operators(
+        day_type=shift_plan["day_type"],
+        hour=shift_plan["hour"],
+    )
+
     return {
         "day_type": shift_plan["day_type"],
         "hour": shift_plan["hour"],
@@ -204,6 +264,7 @@ def get_shift_overview(plan: RoutePlan) -> dict[str, Any]:
         "standby_vehicle_ids": standby_ids,
         "standby_label": STANDBY_LABEL,
         "active_fleet_count": len(active_fleet),
+        "van_labels": van_labels,
     }
 
 
@@ -241,7 +302,130 @@ def execute_dispatch_from_ui(
         enable_cascade=enable_cascade,
     )
 
-    plan_path = output_dir / f"{plan.plan_id}.json"
-    html_path = output_dir / f"{plan.plan_id}.html"
+    day_dir = output_dir / pd.Timestamp(plan.timestamp_objetivo).strftime("%Y-%m-%d")
+    plan_path = day_dir / f"{plan.plan_id}.json"
+    html_path = day_dir / f"{plan.plan_id}.html"
+
+    # Respaldo por si el archivo se guardó en la raíz o en otra subcarpeta
+    if not plan_path.exists():
+        plan_path = next(output_dir.rglob(f"{plan.plan_id}.json"), plan_path)
+    if not html_path.exists():
+        html_path = next(output_dir.rglob(f"{plan.plan_id}.html"), html_path)
+
     map_html = html_path.read_text(encoding="utf-8") if html_path.exists() else None
     return plan, map_html, plan_path if plan_path.exists() else None, html_path if html_path.exists() else None
+
+
+def verify_admin_password(password: str) -> bool:
+    """Valida la clave de administrador contra .env o .streamlit/secrets.toml."""
+    expected = os.environ.get("ADMIN_PASSWORD", "")
+    if not expected:
+        try:
+            expected = str(st.secrets.get("ADMIN_PASSWORD", ""))
+        except Exception:
+            expected = ""
+    return bool(expected) and password == expected
+
+
+def load_all_operator_names(operators_path: Path = FLEET_OPERATORS_PATH) -> list[str]:
+    """Devuelve toda la plantilla ordenada alfabéticamente desde fleet_operators.json."""
+    if not operators_path.exists():
+        return []
+    try:
+        raw = json.loads(operators_path.read_text(encoding="utf-8"))
+        names: set[str] = set()
+        if isinstance(raw.get("OPERATOR_PINS"), dict):
+            names.update(raw["OPERATOR_PINS"].keys())
+        if isinstance(raw.get("WEEKLY_ROSTER_40H"), dict):
+            names.update(raw["WEEKLY_ROSTER_40H"].keys())
+        for day_key in ("WEEKDAY", "WEEKEND"):
+            for shift_map in raw.get(day_key, {}).values():
+                if isinstance(shift_map, dict):
+                    names.update(str(v).strip() for v in shift_map.values() if str(v).strip())
+        return sorted(names)
+    except Exception:
+        return []
+
+
+def verify_operator_pin(
+    operator_name: str,
+    pin: str,
+    operators_path: Path = FLEET_OPERATORS_PATH,
+) -> bool:
+    """Valida la clave individual del operario en OPERATOR_PINS."""
+    if not operators_path.exists():
+        return False
+    try:
+        raw = json.loads(operators_path.read_text(encoding="utf-8"))
+        pins = raw.get("OPERATOR_PINS", {})
+        expected = str(pins.get(operator_name, "")).strip()
+        return bool(expected) and pin.strip() == expected
+    except Exception:
+        return False
+
+
+def load_weekly_roster_data(
+    operators_path: Path = FLEET_OPERATORS_PATH,
+) -> dict[str, Any]:
+    """Carga el cuadrante semanal (WEEKLY_ROSTER_40H, WEEKDAY y WEEKEND) desde fleet_operators.json."""
+    if not operators_path.exists():
+        return {}
+    try:
+        return json.loads(operators_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def clear_routes_cache(output_dir: Path) -> int:
+    """Elimina rutas previas (route_*.json, route_*.html) y fleet_state.json para resetear a base."""
+    if not output_dir.exists():
+        return 0
+
+    removed = 0
+    for pattern in ("route_*.json", "route_*.html", "fleet_state.json"):
+        for file_path in output_dir.rglob(pattern):
+            try:
+                file_path.unlink()
+                removed += 1
+            except OSError:
+                continue
+
+    for sub in sorted(output_dir.iterdir(), reverse=True):
+        if sub.is_dir() and not any(sub.iterdir()):
+            try:
+                sub.rmdir()
+            except OSError:
+                continue
+    return removed
+
+
+def _get_session_secret() -> bytes:
+    """Obtiene una clave secreta estable en local para firmar tokens de sesión."""
+    secret = (
+        os.environ.get("ADMIN_PASSWORD")
+        or os.environ.get("GEMINI_API_KEY")
+        or "smartrebalance-zgz-local-session-key"
+    )
+    return secret.encode("utf-8")
+
+
+def create_session_token(role: str, user: str) -> str:
+    """Genera un token firmado 'role|user_encoded|firma' para persistir en st.query_params."""
+    encoded_user = quote(user, safe="")
+    payload = f"{role}|{encoded_user}"
+    sig = hmac.new(_get_session_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return f"{payload}|{sig}"
+
+
+def verify_session_token(token: str) -> tuple[Optional[str], Optional[str]]:
+    """Valida el token de URL y devuelve (role, user) si la firma es auténtica."""
+    if not token or token.count("|") != 2:
+        return None, None
+    role, encoded_user, sig = token.split("|", 2)
+    if role not in ("operator", "admin"):
+        return None, None
+    payload = f"{role}|{encoded_user}"
+    expected_sig = hmac.new(_get_session_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(sig, expected_sig):
+        return None, None
+    return role, unquote(encoded_user)

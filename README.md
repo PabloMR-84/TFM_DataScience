@@ -1,6 +1,6 @@
 # TFM_DataScience — SmartRebalance ZGZ
 
-**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos), un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas) y un **panel operativo interactivo en Streamlit** con mapas calle a calle y auditoría LLMOps.
+**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos), un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas) y un **panel operativo interactivo en Streamlit** con acceso separado por roles, cuadrante semanal de plantilla y mapas calle a calle.
 
 ---
 
@@ -12,16 +12,16 @@ El repositorio sigue una arquitectura modular estándar (*src-layout*) que separ
 TFM/
 ├── .github/workflows/    # Automatización de captura periódica cada 10 min (GitHub Actions)
 ├── .streamlit/           # Tema visual (config.toml) y secretos locales (secrets.toml, ignorado en Git)
-├── app/                  # Frontal operativo en Streamlit (streamlit_app.py, backend.py, views/)
+├── app/                  # Frontal operativo en Streamlit (login por roles, tema claro/oscuro, views/)
 ├── assets/               # Imágenes y recursos visuales para la documentación
-├── data/                 # Capas Medallón (raw, silver, gold), predicciones, rutas y snapshots
+├── data/                 # Capas Medallón (raw, silver, gold), plantilla (fleet/), predicciones y rutas por día
 ├── docs/                 # Documentación técnica y memoria de entregas del TFM
 ├── logs/                 # Trazabilidad JSONL: LLMOps (agent_decisions) y flota (fleet_history)
 ├── models/               # Modelos entrenados (locales) y metadatos versionados (metadata.json + SHA-256)
 ├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP, agente LLM y rutas
 ├── scripts/              # Orquestadores ejecutables (ETL, train, predict, route y dispatch)
 ├── src/                  # Código fuente empaquetado (etl/, modeling/, agent/, routing/, orchestration/)
-├── .env                  # Variables de entorno locales (BIZI_API_KEY y GEMINI_API_KEY, ignorado en Git)
+├── .env                  # Variables de entorno locales (BIZI_API_KEY, GEMINI_API_KEY, ADMIN_PASSWORD)
 ├── .gitignore            # Exclusiones de control de versiones (binarios, datos vivos, caché, logs)
 ├── CHANGELOG.md          # Registro cronológico de versiones y cambios
 ├── CONTRIBUTING.md       # Guía y convenciones de contribución al repositorio
@@ -32,7 +32,7 @@ TFM/
 └── requirements.txt      # Listado de dependencias del entorno
 ```
 
-> **Documentación detallada por módulo:** Consulta los `README.md` específicos dentro de `data/`, `notebooks/`, `scripts/`, `src/` y `models/` para ver esquemas de datos, matriz de turnos de 8 horas, política en cascada, contratos de entrada/salida y referencia completa de comandos CLI.
+> **Documentación detallada por módulo:** Consulta los `README.md` específicos dentro de `app/`, `data/`, `notebooks/`, `scripts/`, `src/` y `models/` para ver esquemas de datos, matriz de turnos de 8 horas, política en cascada, contratos de entrada/salida y referencia completa de comandos CLI.
 
 ---
 
@@ -104,7 +104,7 @@ smartrebalance-predict --latest-only
 ```
 
 ### 4. Optimización Prescriptiva de Rutas (Ciclo Único)
-Consulta al agente LLM (`src/agent/`) para fijar $\tau_{\text{mode}}$ (o acepta `--tau-mode` manual), aplica los turnos continuos de 8 horas y la política en cascada de 3 niveles, y genera rutas JSON + mapa interactivo Folium (Esri/IGN):
+Consulta al agente LLM (`src/agent/`) para fijar $\tau_{\text{mode}}$ (o acepta `--tau-mode` manual), aplica los turnos continuos de 8 horas y la política en cascada de 3 niveles, y genera rutas JSON + mapa interactivo Folium (Esri/IGN) agrupados por día (`YYYY-MM-DD/`):
 ```bash
 python scripts/plan_routes.py
 # Prueba rápida sin llamar al LLM:
@@ -124,7 +124,7 @@ python scripts/run_dispatch.py --output-dir data/routes_test --clean-output
 ```
 
 ### 6. Panel Operativo Interactivo (Streamlit)
-Interfaz web para el jefe de turno conectada directamente a `src/orchestration/` y `src/routing/`. Permite lanzar ciclos desde Cogullada o encadenados (`fleet_state.json`), alternar entre entorno de pruebas (`data/routes_test/`) y producción (`data/routes/`), consultar la justificación del agente LLM o aplicar un *override* manual de $\tau_{\text{mode}}$, visualizar el mapa interactivo (Esri + IGN), revisar los turnos continuos de 8 horas (incluyendo unidades en reserva/taller) y auditar el histórico de flota y LLMOps con gráficos **Plotly**:
+Interfaz web con acceso separado por roles (**Operario** con PIN individual y **Administrador** con `ADMIN_PASSWORD`), persistencia de sesión tras recarga (`F5`), conmutador de tema claro/oscuro y conexión directa a `src/orchestration/` y `src/routing/`. Permite lanzar ciclos completos actualizados desde GitHub, resetear la caché de rutas para salir desde Cogullada, visualizar el mapa interactivo Folium filtrado por operario, consultar las hojas de ruta de la flota y revisar el cuadrante semanal de turnos de 40 horas (`data/fleet/fleet_operators.json`):
 ```bash
 streamlit run app/streamlit_app.py
 ```
@@ -133,7 +133,7 @@ streamlit run app/streamlit_app.py
 
 ## Configuración de Credenciales y Entorno (`.env` y Streamlit)
 
-El proyecto requiere claves de API locales para la descarga en vivo desde DatosBizi (`BIZI_API_KEY`) y para la ejecución del agente autónomo de regulación de $\tau_{\text{mode}}$ basado en Google Gemini (`GEMINI_API_KEY`).
+El proyecto requiere claves de API locales para la descarga en vivo desde DatosBizi (`BIZI_API_KEY`), para la ejecución del agente autónomo de regulación de $\tau_{\text{mode}}$ basado en Google Gemini (`GEMINI_API_KEY`) y para el acceso al portal de administrador (`ADMIN_PASSWORD`).
 
 ### Pasos para obtener la clave de API de DatosBizi (`BIZI_API_KEY`):
 
@@ -179,6 +179,7 @@ Crea o edita un archivo llamado `.env` ubicado en la raíz del proyecto (`TFM/.e
 ```env
 BIZI_API_KEY=tu_clave_datosbizi_aqui
 GEMINI_API_KEY=tu_clave_gemini_aqui
+ADMIN_PASSWORD=tu_clave_administrador_aqui
 ```
 
 Para el panel web de Streamlit, `app/backend.py` lee automáticamente `.env` y, opcionalmente, admite `.streamlit/secrets.toml` (en formato TOML con comillas dobles, también ignorado en `.gitignore`):
@@ -186,6 +187,7 @@ Para el panel web de Streamlit, `app/backend.py` lee automáticamente `.env` y, 
 ```toml
 GEMINI_API_KEY = "tu_clave_gemini_aqui"
 BIZI_API_KEY = "tu_clave_datosbizi_aqui"
+ADMIN_PASSWORD = "tu_clave_administrador_aqui"
 ```
 
 > **Nota de Seguridad e Integridad:**

@@ -83,6 +83,10 @@ def run_batch_inference(
 
     logger.info("Cargando capa Gold desde %s...", gold_dir)
     df_gold = pd.read_parquet(path_df_gold)
+    # Ventana de 30 días: mantiene 100 % de precisión en lags (24h/7d) y perfil causal, acelerando inferencia
+    cutoff_30d = df_gold["timestamp"].max() - pd.Timedelta(days=30)
+    df_gold = df_gold[df_gold["timestamp"] >= cutoff_30d].copy()
+
     df_stations = pd.read_parquet(path_dim_stations)
     df_calendar = pd.read_parquet(path_dim_calendar)
 

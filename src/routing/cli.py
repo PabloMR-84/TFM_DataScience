@@ -300,9 +300,12 @@ def run_single_cycle(
         time_limit_sec=time_limit_sec,
     )
 
-    # 5. Exportación de artefactos (fleet_state.json conserva siempre las 6 furgonetas)
+    # 5. Exportación de artefactos (rutas agrupadas por día YYYY-MM-DD/; fleet_state.json en raíz)
     output_dir.mkdir(parents=True, exist_ok=True)
-    plan_path = save_route_plan_json(plan, output_dir / f"{plan.plan_id}.json")
+    day_dir = output_dir / pd.Timestamp(plan.timestamp_objetivo).strftime("%Y-%m-%d")
+    day_dir.mkdir(parents=True, exist_ok=True)
+
+    plan_path = save_route_plan_json(plan, day_dir / f"{plan.plan_id}.json")
     persisted_fleet_state = list(plan.final_fleet_state) + list(standby_fleet)
     state_path = save_fleet_state_json(persisted_fleet_state, output_dir / "fleet_state.json")
 
@@ -310,7 +313,7 @@ def run_single_cycle(
     if generate_map:
         map_path = export_routes_map_html(
             plan=plan,
-            output_path=output_dir / f"{plan.plan_id}.html",
+            output_path=day_dir / f"{plan.plan_id}.html",
             graph_path=graph_path,
             initial_fleet_state=active_fleet,
         )

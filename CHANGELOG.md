@@ -8,6 +8,19 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+### Added
+- **Control de acceso por roles y persistencia de sesión (`app/login_view.py`, `app/admin_portal.py`, `app/backend.py`, `app/streamlit_app.py`):** Pantalla inicial de acceso con dos perfiles (**Operario** mediante desplegable de plantilla + PIN individual y **Administrador** validado contra `ADMIN_PASSWORD` en `.env`/`.streamlit/secrets.toml`), envío con tecla **Enter** y persistencia de sesión ante recargas (`F5`) mediante tokens firmados con HMAC en `st.query_params`.
+- **Gestión de plantilla y cuadrante semanal de 40 h (`data/fleet/fleet_operators.json`, `app/views/shifts_view.py`):** Definición de la plantilla de 18 operarios asignados a turnos continuos de 8 h (`WEEKDAY` / `WEEKEND`) respetando las 40 horas semanales y el descanso mínimo entre turnos, junto con la nueva pestaña **📅 Turnos y cuadrante** (resumen personal con tira semanal y tabla filtrable de toda la plantilla).
+- **Barra lateral modular, tema claro/oscuro y borrado de caché (`app/sidebar.py`, `app/backend.py`):** Extracción de la barra lateral a un módulo dedicado con selector monocromático de tema claro/oscuro, botón **🗑️ Borrar caché de rutas** (`clear_routes_cache()` para resetear la salida a Base Cogullada sin borrar `fleet_history.jsonl`) y botón **🚪 Cerrar sesión**.
+
+### Changed
+- **Organización diaria de rutas generadas (`src/routing/cli.py`, `app/backend.py`):** Los artefactos `route_*.json` y `route_*.html` se guardan ahora agrupados en subcarpetas diarias `YYYY-MM-DD/` dentro de `data/routes/` y `data/routes_test/`, manteniendo `fleet_state.json` y `fleet_history.jsonl` en la raíz del directorio de salida y actualizando la carga/limpieza con búsqueda recursiva (`rglob`).
+- **Mejoras visuales en KPIs, mapa Folium y vista de flota (`app/views/dispatch_view.py`, `app/views/fleet_view.py`, `src/routing/export.py`, `.streamlit/config.toml`):** Rediseño compacto de los 4 KPIs superiores, incorporación de la columna **Operario** en la tabla de flota y selector de hojas de ruta, leyenda Folium colapsada con indicador de color (`🔵 01 · Nombre`), botón **Seleccionar todo / Ocultar todas**, enfoque automático en la ruta del operario conectado y estabilización del *scroll* horizontal (`scrollbar-gutter: stable`).
+- **Optimización de inferencia batch (`src/modeling/predict.py`):** Recorte automático a una ventana deslizante de los últimos 30 días en `run_batch_inference()` para acelerar la construcción de características sin pérdida de precisión en los retardos (`24h`/`7d`) ni en el perfil histórico causal.
+- **Empaquetado y documentación (`pyproject.toml`, `README.md`, `app/README.md`, `CHANGELOG.md`):** Actualización a versión `0.6.1` y sincronización de la documentación con la arquitectura de roles, plantilla semanal y archivo diario de rutas.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

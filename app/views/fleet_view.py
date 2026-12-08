@@ -28,6 +28,7 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
         return
 
     shift_info = get_shift_overview(plan)
+    van_labels = shift_info.get("van_labels", {})
 
     # 1. Bloque de calendario de turnos continuos de 8 horas
     st.subheader("Calendario de turnos continuos (8 h sin turnos partidos)")
@@ -48,8 +49,9 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
 
     # Visibilización explícita de furgonetas fuera de turno (standby_vans)
     if shift_info["standby_vehicle_ids"]:
+        standby_names = [van_labels.get(vid, vid) for vid in shift_info["standby_vehicle_ids"]]
         st.warning(
-            f"**Unidades fuera de turno ({', '.join(shift_info['standby_vehicle_ids'])}):** "
+            f"**Unidades fuera de turno ({', '.join(standby_names)}):** "
             f"{shift_info['standby_label']}"
         )
     else:
@@ -64,9 +66,12 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
 
     summary_rows = []
     for r in plan.routes:
+        raw_label = van_labels.get(r.vehicle_id, r.vehicle_id)
+        operator_name = raw_label.split(" · ", 1)[1] if " · " in raw_label else "Sin asignar"
         summary_rows.append(
             {
                 "Furgoneta": r.vehicle_id,
+                "Operario": operator_name,
                 "Origen": _format_location(r.start_location_type, r.start_station_id),
                 "Destino final": _format_location(r.end_location_type, r.end_station_id),
                 "Paradas": len(r.stops),
@@ -108,7 +113,11 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
     # 3. Hojas de ruta detalladas por furgoneta
     st.markdown("### Hojas de ruta detalladas")
     van_options = [r.vehicle_id for r in plan.routes]
-    selected_van = st.selectbox("Seleccionar furgoneta", options=van_options)
+    selected_van = st.selectbox(
+        "Seleccionar furgoneta",
+        options=van_options,
+        format_func=lambda vid: van_labels.get(vid, vid),
+    )
 
     route = next(r for r in plan.routes if r.vehicle_id == selected_van)
 
