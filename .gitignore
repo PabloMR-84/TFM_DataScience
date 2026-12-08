@@ -40,6 +40,9 @@ data/snapshots_train/
 *.joblib
 *.pkl
 
+models/lgbm_candidate/
+models/archive/
+
 # ==============================================================================
 # 4. DOCUMENTACIÓN COMPILADA, LOGS Y ARCHIVOS AUXILIARES DEL PROYECTO
 # ==============================================================================

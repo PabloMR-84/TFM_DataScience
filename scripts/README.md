@@ -1,6 +1,6 @@
 # ⚙️ Orquestadores y Ejecución de Pipelines (`scripts/`)
 
-Este directorio contiene los puntos de entrada ejecutables (wrappers ligeros sobre `src/`) para lanzar de forma repetible y desacoplada los cinco flujos principales de **SmartRebalance ZGZ**: preparación de datos (ETL), entrenamiento, inferencia *batch*, optimización de rutas y despacho operativo completo *end-to-end*.
+Este directorio contiene los puntos de entrada ejecutables (wrappers ligeros sobre `src/`) para lanzar de forma repetible y desacoplada los seis flujos principales de **SmartRebalance ZGZ**: preparación de datos (ETL), entrenamiento base, reentrenamiento con promoción *Champion vs. Challenger*, inferencia *batch*, optimización de rutas y despacho operativo completo *end-to-end*.
 
 > **Requisito previo:** Todos los comandos deben ejecutarse desde la **raíz del repositorio (`TFM/`)** con el entorno virtual `.venv` activado y el paquete local registrado (`pip install -e .`).
 
@@ -10,6 +10,7 @@ Este directorio contiene los puntos de entrada ejecutables (wrappers ligeros sob
 scripts/
 ├── main_BBDD.py       # Pipeline ETL completo (Bronze -> Silver -> Gold) vía src/etl/cli.py
 ├── train_model.py     # Entrenamiento LightGBM multi-horizonte, calibración y trazabilidad SHA-256
+├── retrain_model.py   # Reentrenamiento E2E (ETL -> Staging) y promoción Champion vs. Challenger
 ├── predict_model.py   # Inferencia batch desacoplada y banderas de alerta sobre data/gold/
 ├── plan_routes.py     # Optimización CVRPPD (OR-Tools) para un ciclo de flota
 ├── run_dispatch.py    # Orquestador operativo end-to-end en bloque (ETL -> Predict -> LLM -> Rutas)
@@ -65,7 +66,47 @@ smartrebalance-train
 
 ---
 
-## ▶️ 3. Inferencia Batch (`predict_model.py`)
+## ▶️ 3. Reentrenamiento y Promoción *Champion vs. Challenger* (`retrain_model.py`)
+
+Automatiza el ciclo completo de reentrenamiento sin necesidad de lanzar `main_BBDD.py` previamente (`src/modeling/retrain.py`, *entry point* `smartrebalance-retrain`):
+1. Sincroniza `data/raw/historical/` desde GitHub y reconstruye `data/silver/` y `data/gold/` (reutilizando la caché de APIs estáticas y `dim_station_distances.parquet`).
+2. Entrena un modelo **Challenger** en una carpeta temporal aislada (`models/lgbm_candidate/`).
+3. Evalúa el **Champion** actual (`models/lgbm_v1/`) y el **Challenger** exactamente sobre el **mismo `df_test` reciente**.
+4. Promueve el *Challenger* solo si mejora el **MAE ponderado** (`+1h`: 50 %, `+2h`: 35 %, `+3h`: 15 %) por encima de `--min-improvement`, archivando el *Champion* anterior en `models/archive/` y registrando siempre el resultado en `models/lgbm_v1/training_history.jsonl`.
+
+```bash
+# Flujo estándar (sincroniza GitHub -> construye Gold -> entrena y compara)
+python scripts/retrain_model.py
+# Equivalente CLI:
+smartrebalance-retrain
+
+# Recomendado tras varios días/semanas: actualiza también APIs estáticas (requiere BIZI_API_KEY en .env)
+python scripts/retrain_model.py --refresh-apis
+
+# Usar únicamente históricos locales (sin git fetch)
+python scripts/retrain_model.py --skip-sync
+
+# Omitir ETL si acabas de regenerar data/gold/
+python scripts/retrain_model.py --skip-etl
+```
+
+### Argumentos opcionales
+| Argumento | Descripción | Valor por defecto |
+| :--- | :--- | :--- |
+| `--gold-dir` | Directorio con la capa Gold de entrada | `data/gold` |
+| `--prod-dir` | Directorio del modelo *Champion* en producción | `models/lgbm_v1` |
+| `--candidate-dir` | Carpeta temporal (*staging*) para entrenar el *Challenger* | `models/lgbm_candidate` |
+| `--archive-dir` | Carpeta de respaldo donde se archiva el *Champion* sustituido | `models/archive` |
+| `--min-improvement` | Mejora mínima en MAE ponderado para promover el *Challenger* | `0.0005` |
+| `--skip-etl` | Omite la reconstrucción de Silver/Gold y usa la capa Gold actual | Desactivado |
+| `--skip-sync` | Omite la sincronización de `data/raw/historical/` desde GitHub | Desactivado |
+| `--refresh-apis` | Fuerza la redescarga de las APIs estáticas en lugar de usar la caché local | Desactivado |
+| `--remote-branch` | Rama remota de GitHub usada para sincronizar el histórico | `origin/main` |
+| `--keep-candidate` | Conserva `models/lgbm_candidate/` tras finalizar para inspección | Desactivado |
+
+---
+
+## ▶️ 4. Inferencia Batch (`predict_model.py`)
 
 Carga los modelos entrenados y umbrales calibrados desde `models/lgbm_v1/` (sin reentrenar) y exporta predicciones continuas y alertas binarias en `data/predictions/predictions_lgbm.parquet`.
 
@@ -91,7 +132,7 @@ smartrebalance-predict --last-hours 168
 
 ---
 
-## ▶️ 4. Optimización Prescriptiva de Rutas (`plan_routes.py`)
+## ▶️ 5. Optimización Prescriptiva de Rutas (`plan_routes.py`)
 
 Resuelve un ciclo operativo **CVRPPD** en **Google OR-Tools** aplicando por defecto el **calendario de turnos continuos de 8 horas** (`src/routing/shifts.py`), la **política adaptativa en cascada de 3 niveles** (`src/routing/demand.py`) y el agente LLM (`src/agent/`). *(El detalle completo de los turnos y niveles de cascada se documenta en `src/README.md`).*
 
@@ -141,7 +182,7 @@ smartrebalance-route --tau-mode 0.60
 
 ---
 
-## ▶️ 5. Despacho Operativo End-to-End en Bloque (`run_dispatch.py`)
+## ▶️ 6. Despacho Operativo End-to-End en Bloque (`run_dispatch.py`)
 
 Orquestador operativo principal (`src/orchestration/dispatch.py`, *entry point* `smartrebalance-dispatch`) para la operación diaria en bloque (**v1**). En un solo comando ejecuta:
 1. **ETL rápido:** sincroniza `data/raw/historical/` y regenera Gold reutilizando caché de APIs estáticas y matriz viaria.

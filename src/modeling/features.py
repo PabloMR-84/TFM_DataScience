@@ -87,11 +87,13 @@ def prepare_observed_base(
     df_stations: pd.DataFrame,
 ) -> pd.DataFrame:
     """
-    Filtra exclusivamente registros observados reales (is_estimated == 0),
-    incorpora atributos estáticos faltantes (capacity, latitude, longitude)
-    desde dim_stations y calcula unidades averiadas.
+    Filtra exclusivamente registros observados reales (is_estimated == 0 y
+    occupancy_pct no nulo), incorpora atributos estáticos faltantes
+    (capacity, latitude, longitude) desde dim_stations y calcula unidades averiadas.
     """
-    df = df_gold[df_gold["is_estimated"] == 0].copy()
+    df = df_gold[
+        (df_gold["is_estimated"] == 0) & df_gold["occupancy_pct"].notna()
+    ].copy()
 
     station_attrs = ["capacity", "latitude", "longitude"]
     missing_attrs = [c for c in station_attrs if c not in df.columns and c in df_stations.columns]

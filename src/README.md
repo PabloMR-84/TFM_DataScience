@@ -2,7 +2,7 @@
 
 Este directorio aloja la lógica reutilizable del proyecto **SmartRebalance ZGZ**, organizada bajo el estándar ***src-layout*** y empaquetada mediante `pyproject.toml`.
 
-El código de esta carpeta no está pensado para ejecutarse directamente como scripts sueltos, sino para ser importado de forma limpia desde `scripts/`, `notebooks/`, el futuro frontal en Streamlit o los *entry points* CLI una vez instalado el paquete en modo editable (`pip install -e .`).
+El código de esta carpeta no está pensado para ejecutarse directamente como scripts sueltos, sino para ser importado de forma limpia desde `scripts/`, `notebooks/`, el frontal en Streamlit (`app/`) o los *entry points* CLI una vez instalado el paquete en modo editable (`pip install -e .`).
 
 ## 🗂️ Estructura de Paquetes
 
@@ -21,6 +21,7 @@ src/
 │   ├── __init__.py         # Exportaciones públicas del subpaquete modeling
 │   ├── features.py         # Ingeniería de características compartida y umbrales de ocupación
 │   ├── train.py            # Partición con embargo (3h 10m), SHA-256, calibración en Val y métricas
+│   ├── retrain.py          # Reentrenamiento E2E (ETL -> Staging) y promoción Champion vs. Challenger
 │   └── predict.py          # Inferencia batch desacoplada y alertas binarias calibradas
 │
 ├── agent/                  # Agente LLM autónomo regulador de tau_mode (LangGraph + Gemini)
@@ -62,9 +63,14 @@ Encargado de transformar las lecturas crudas de DatosBizi, los festivos oficiale
 * **`cli.py`:** Expone `run_etl_pipeline()` para invocación programática y la interfaz CLI registrada como `smartrebalance-etl` en `pyproject.toml`, soportando ejecución interactiva o 100 % desatendida.
 
 ### 2. `modeling` (Machine Learning en Producción)
-Encargado de la preparación de *features*, el entrenamiento trazable, la calibración de alertas y la inferencia *batch* del modelo campeón (**LightGBM**):
-* **`features.py`:** Pipeline determinista compartido entre entrenamiento e inferencia para evitar *training-serving skew*. Define los umbrales de negocio (`OCCUPANCY_LOW_THRESHOLD = 0.20`, `OCCUPANCY_HIGH_THRESHOLD = 0.80`) y los umbrales de respaldo por horizonte (`SATURATION_ALERT_THRESHOLDS`), junto con la generación de *targets*, retardos estrictos, perfil basal causal y calendario cíclico.
+Encargado de la preparación de *features*, el entrenamiento trazable, el reentrenamiento con gobierno *Champion vs. Challenger*, la calibración de alertas y la inferencia *batch* del modelo campeón (**LightGBM**):
+* **`features.py`:** Pipeline determinista compartido entre entrenamiento e inferencia para evitar *training-serving skew*. Filtra exclusivamente lecturas físicas observadas y válidas (`is_estimated == 0` y `occupancy_pct.notna()`), define los umbrales de negocio (`OCCUPANCY_LOW_THRESHOLD = 0.20`, `OCCUPANCY_HIGH_THRESHOLD = 0.80`) y los umbrales de respaldo por horizonte (`SATURATION_ALERT_THRESHOLDS`), junto con la generación de *targets*, retardos estrictos, perfil basal causal y calendario cíclico.
 * **`train.py`:** Calcula las huellas **SHA-256** de los datos de entrada (`compute_file_sha256`), aplica partición cronológica con embargo de $3\text{ h } 10\text{ min}$ (`temporal_split_with_embargo`), entrena los tres modelos `LGBMRegressor`, calibra dinámicamente sobre `df_val` los umbrales de alerta de saturación (`calibrate_saturation_threshold`), evalúa frente al *baseline* Naive y persiste artefactos `.joblib`, `metadata.json`, *snapshot* local y `training_history.jsonl`.
+* **`retrain.py`:** Orquestador *end-to-end* de reentrenamiento y promoción condicional (`run_retrain_and_promote()`, CLI `smartrebalance-retrain`):
+  1. Invoca `run_etl_pipeline()` en modo desatendido para sincronizar `data/raw/historical/` desde GitHub y reconstruir la capa Gold (reutilizando por defecto la caché de APIs y `dim_station_distances.parquet`).
+  2. Entrena un modelo **Challenger** aislado en `models/lgbm_candidate/`.
+  3. Evalúa el **Champion** actual (`models/lgbm_v1/`) y el **Challenger** exactamente sobre el mismo `df_test` reciente.
+  4. Promueve el *Challenger* solo si mejora el **MAE ponderado** (`+1h`: 50 %, `+2h`: 35 %, `+3h`: 15 %) por encima de `--min-improvement` (por defecto `0.0005`), archivando el *Champion* previo en `models/archive/` y registrando siempre el veredicto (`PROMOTED` / `REJECTED` / `INITIAL_CHAMPION`) en `models/lgbm_v1/training_history.jsonl`.
 * **`predict.py`:** Carga los modelos serializados, las categorías y los umbrales calibrados desde `metadata.json`, reconstruye la matriz de características sobre `data/gold/` y exporta las predicciones continuas (`pred_lgbm_{h}h`) y banderas binarias (`pred_empty_{h}h`, `pred_sat_{h}h`) en `data/predictions/predictions_lgbm.parquet`.
 
 ### 3. `agent` (Agente LLM Autónomo de Regulación de $\tau_{\text{mode}}$)
@@ -120,6 +126,7 @@ Tras ejecutar `pip install -e .` desde la raíz del proyecto (`TFM/`), cualquier
 from etl.cli import run_etl_pipeline
 from modeling.features import build_feature_matrix
 from modeling.train import train_and_save_models
+from modeling.retrain import run_retrain_and_promote
 from modeling.predict import run_batch_inference
 from agent import decidir_tau
 from routing import resolve_shift_fleet_plan, run_single_cycle
