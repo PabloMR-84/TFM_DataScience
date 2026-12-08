@@ -1,0 +1,93 @@
+{
+  "metadata": {
+    "total_staff": 17,
+    "max_weekly_hours_per_employee": 40,
+    "min_rest_hours_between_shifts": 8,
+    "actual_rest_hours_between_shifts": 16,
+    "weekly_fleet_hours_required": 680,
+    "notes": "17 operarios x 5 turnos de 8h = 40h/semana exactas (2 días libres/semana, mismo turno fijo diario)."
+  },
+  "WEEKDAY": {
+    "Noche": {
+      "VAN_01": "Diego Navarro",
+      "VAN_02": "Raúl Ortiz",
+      "VAN_03": "Andrés Gil"
+    },
+    "Mañana Base": {
+      "VAN_01": "Carlos Mendoza",
+      "VAN_02": "Laura Gómez",
+      "VAN_03": "Marcos Ruiz",
+      "VAN_04": "Sofía Torres"
+    },
+    "Refuerzo Mañana": {
+      "VAN_05": "David Morales",
+      "VAN_06": "Adrián Romero"
+    },
+    "Tarde": {
+      "VAN_01": "Javier Salas",
+      "VAN_02": "Elena Martín",
+      "VAN_03": "Pablo Serrano",
+      "VAN_04": "Marta Ibáñez"
+    }
+  },
+  "WEEKEND": {
+    "Noche": {
+      "VAN_01": "Hugo Rubio",
+      "VAN_02": "Sergio Blanco"
+    },
+    "Mañana": {
+      "VAN_01": "Lucía Castro",
+      "VAN_02": "Álvaro Pérez",
+      "VAN_03": "Carlos Mendoza"
+    },
+    "Refuerzo Ocio": {
+      "VAN_04": "Laura Gómez",
+      "VAN_05": "David Morales"
+    },
+    "Tarde-Noche": {
+      "VAN_01": "Javier Salas",
+      "VAN_02": "Elena Martín",
+      "VAN_03": "Marta Ibáñez"
+    }
+  },
+  "WEEKLY_ROSTER_40H": {
+    "Carlos Mendoza":  {"shift": "Mañana (06-14 L-V / 08-16 S)", "days": ["MON", "TUE", "WED", "THU", "SAT"], "hours": 40},
+    "Laura Gómez":     {"shift": "Mañana / Ref. Ocio",           "days": ["MON", "TUE", "WED", "FRI", "SAT"], "hours": 40},
+    "Marcos Ruiz":     {"shift": "Mañana Base (06-14)",          "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Sofía Torres":    {"shift": "Mañana Base (06-14)",          "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "David Morales":   {"shift": "Ref. Mañana / Ref. Ocio",      "days": ["MON", "TUE", "THU", "FRI", "SUN"], "hours": 40},
+    "Adrián Romero":   {"shift": "Refuerzo Mañana (07-15)",      "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Lucía Castro":    {"shift": "Mañana / Refuerzo (8h)",       "days": ["WED", "THU", "FRI", "SAT", "SUN"], "hours": 40},
+    "Álvaro Pérez":    {"shift": "Mañana / Refuerzo (8h)",       "days": ["WED", "THU", "FRI", "SAT", "SUN"], "hours": 40},
+    "Javier Salas":    {"shift": "Tarde (14-22 L-V / 16-00 S)",  "days": ["MON", "TUE", "WED", "THU", "SAT"], "hours": 40},
+    "Elena Martín":    {"shift": "Tarde (14-22 L-V / 16-00 D)",  "days": ["MON", "TUE", "WED", "FRI", "SUN"], "hours": 40},
+    "Pablo Serrano":   {"shift": "Tarde (14-22)",                "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Marta Ibáñez":    {"shift": "Tarde (14-22 L-V / 16-00 S)",  "days": ["MON", "TUE", "THU", "FRI", "SAT"], "hours": 40},
+    "Cristina Vega":   {"shift": "Tarde / Cobertura (8h)",       "days": ["WED", "THU", "FRI", "SAT", "SUN"], "hours": 40},
+    "Diego Navarro":   {"shift": "Noche (22-06)",                "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Raúl Ortiz":      {"shift": "Noche (22-06)",                "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Andrés Gil":      {"shift": "Noche (22-06)",                "days": ["MON", "TUE", "WED", "THU", "FRI"], "hours": 40},
+    "Hugo Rubio":      {"shift": "Noche / Cobertura (8h)",       "days": ["WED", "THU", "FRI", "SAT", "SUN"], "hours": 40},
+    "Sergio Blanco":   {"shift": "Noche / Cobertura (8h)",       "days": ["WED", "THU", "FRI", "SAT", "SUN"], "hours": 40}
+  },
+  "OPERATOR_PINS": {
+    "Adrián Romero": "1001",
+    "Álvaro Pérez": "1001",
+    "Andrés Gil": "1001",
+    "Carlos Mendoza": "1001",
+    "Cristina Vega": "1001",
+    "David Morales": "1001",
+    "Diego Navarro": "1001",
+    "Elena Martín": "1001",
+    "Hugo Rubio": "1001",
+    "Javier Salas": "1001",
+    "Laura Gómez": "1001",
+    "Lucía Castro": "1001",
+    "Marcos Ruiz": "1001",
+    "Marta Ibáñez": "1001",
+    "Pablo Serrano": "1001",
+    "Raúl Ortiz": "1001",
+    "Sergio Blanco": "1001",
+    "Sofía Torres": "1001"
+  }
+}

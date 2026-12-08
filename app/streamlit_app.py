@@ -1,5 +1,4 @@
 """Panel operativo interactivo en Streamlit para SmartRebalance ZGZ."""
-
 from __future__ import annotations
 
 import sys
@@ -12,33 +11,192 @@ if str(ROOT_DIR) not in sys.path:
 import streamlit as st
 
 from app.backend import (
+    clear_routes_cache,
     configure_runtime_secrets,
     execute_dispatch_from_ui,
-    find_matching_agent_decision,
     get_output_dir,
-    load_agent_decisions,
-    load_available_timestamps,
-    load_current_fleet_state,
-    load_fleet_history,
     load_latest_plan_artifacts,
-    load_model_metadata,
+    verify_session_token,
 )
-from app.views.audit_view import render_audit_view
+from app.admin_portal import render_admin_portal
+from app.login_view import render_login_view
+from app.sidebar import render_operator_sidebar
 from app.views.dispatch_view import render_dispatch_view
 from app.views.fleet_view import render_fleet_view
+from app.views.shifts_view import render_shifts_view
 
 st.set_page_config(
-    page_title="SmartRebalance ZGZ · Centro de Control",
+    page_title="SmartRebalance ZGZ · Panel Operativo",
     page_icon="🚲",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
+def _apply_theme_and_layout_css(theme: str) -> None:
+    """Oculta la barra superior de Streamlit dejando visible el botón de abrir barra lateral."""
+    is_dark = theme == "dark"
+
+    bg_main = "#0E1117" if is_dark else "#FFFFFF"
+    bg_sidebar = "#1A1D24" if is_dark else "#F0F2F6"
+    bg_input = "#262730" if is_dark else "#FFFFFF"
+    text_color = "#FAFAFA" if is_dark else "#1F2937"
+    muted_text = "#9CA3AF" if is_dark else "#4B5563"
+    border_color = "#374151" if is_dark else "#D1D5DB"
+
+    # Estilo minimalista neutro para los botones de tema
+    theme_btn_active_bg = "#2D333F" if is_dark else "#FFFFFF"
+    theme_btn_active_border = "#6B7280" if is_dark else "#9CA3AF"
+
+    st.markdown(
+        f"""
+        <style>
+            /* Evitar salto horizontal al aparecer/desaparecer el scroll vertical */
+            html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
+                scrollbar-gutter: stable;
+            }}
+
+            /* Barra superior transparente, manteniendo visible y clickable el botón de abrir sidebar */
+            header[data-testid="stHeader"] {{
+                background: transparent !important;
+                pointer-events: none;
+            }}
+            [data-testid="stDecoration"],
+            [data-testid="stStatusWidget"],
+            [data-testid="stToolbarActions"],
+            [data-testid="stMainMenu"],
+            .stDeployButton {{
+                display: none !important;
+            }}
+            [data-testid="stExpandSidebarButton"],
+            header[data-testid="stHeader"] button {{
+                pointer-events: auto !important;
+                visibility: visible !important;
+                color: {text_color} !important;
+            }}
+
+            /* Márgenes compactos en el área principal */
+            .block-container {{
+                padding-top: 1.5rem !important;
+                padding-bottom: 1rem !important;
+            }}
+            div[data-testid="stMetric"] {{
+                padding: 0.25rem 0;
+            }}
+            
+            /* Separación entre la línea de las pestañas y las 4 tarjetas */
+            div[data-testid="stTabs"] [role="tablist"] {{
+                margin-bottom: -0.5rem !important;
+            }}
+            /* Separación entre las 4 tarjetas y el mapa */
+            [data-testid="stIFrame"] {{
+                margin-top: 1rem !important;
+            }}
+
+            /* Compactar cabecera de la barra lateral y subir botones de tema a la altura de << */
+            [data-testid="stSidebarHeader"] {{
+                padding: 0.45rem 0.75rem 0 0.75rem !important;
+                height: 2.3rem !important;
+                min-height: 2.3rem !important;
+            }}
+            [data-testid="stSidebarUserContent"] {{
+                padding-top: 0 !important;
+            }}
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type {{
+                margin-top: -2.2rem !important;
+                margin-bottom: 0.15rem !important;
+                max-width: 72% !important;
+                margin-left: 1rem !important;
+            }}
+            [data-testid="stSidebarUserContent"] h1 {{
+                margin-top: 0.15rem !important;
+                padding-top: 0 !important;
+            }}
+
+            /* Diseño discreto monocromático e iconos más grandes para sol y luna */
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type button {{
+                min-height: 2.15rem !important;
+                height: 2.15rem !important;
+                width: 2.4rem !important; min-width: 2.4rem !important;
+                padding: 0 !important;
+                border-radius: 8px !important;
+                box-shadow: none !important;
+            }}
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type button p {{
+                font-size: 1.35rem !important;
+                line-height: 1 !important;
+                margin: 0 !important;
+            }}
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type button[kind="primary"] {{
+                background-color: {theme_btn_active_bg} !important;
+                border: 1.5px solid {theme_btn_active_border} !important;
+                color: {text_color} !important;
+            }}
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type button[kind="secondary"] {{
+                background-color: transparent !important;
+                border: 1px solid transparent !important;
+                color: {muted_text} !important;
+            }}
+            [data-testid="stSidebarUserContent"] div[data-testid="stHorizontalBlock"]:first-of-type button[kind="secondary"]:hover {{
+                border-color: {border_color} !important;
+                color: {text_color} !important;
+            }}
+
+            /* Colores del tema activo (Claro / Oscuro) */
+            .stApp,
+            [data-testid="stAppViewContainer"] {{
+                background-color: {bg_main} !important;
+                color: {text_color} !important;
+            }}
+            [data-testid="stSidebar"],
+            [data-testid="stSidebar"] > div:first-child {{
+                background-color: {bg_sidebar} !important;
+                color: {text_color} !important;
+            }}
+            .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+            .stApp p, .stApp label, .stApp span,
+            [data-testid="stMetricValue"],
+            [data-testid="stMetricLabel"] {{
+                color: {text_color};
+            }}
+            .stApp small,
+            [data-testid="stCaptionContainer"] p {{
+                color: {muted_text} !important;
+            }}
+
+            /* Inputs, desplegables y áreas de texto */
+            textarea, input, [data-baseweb="select"] > div {{
+                background-color: {bg_input} !important;
+                color: {text_color} !important;
+                border-color: {border_color} !important;
+            }}
+
+            /* Botón principal de despacho en verde y pestañas */
+            [data-testid="stSidebar"] > div button[kind="primary"] {{
+                background-color: #1B7F3A !important;
+                border-color: #1B7F3A !important;
+                color: #FFFFFF !important;
+            }}
+            button[kind="secondary"] {{
+                background-color: {bg_input} !important;
+                color: {text_color} !important;
+                border: 1px solid {border_color} !important;
+            }}
+            button[data-baseweb="tab"] p {{
+                color: {text_color} !important;
+            }}
+            hr {{
+                border-color: {border_color} !important;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 def _init_session_state(output_dir: Path) -> None:
-    """Inicializa o recarga el último plan persistido al cambiar de entorno."""
+    """Inicializa o recarga el último plan persistido al cambiar de entorno o si no hay plan en memoria."""
     env_key = str(output_dir.resolve())
-    if st.session_state.get("active_env_dir") != env_key:
+    if st.session_state.get("active_env_dir") != env_key or st.session_state.get("active_plan") is None:
         plan, map_html, plan_path, html_path = load_latest_plan_artifacts(output_dir)
         st.session_state["active_env_dir"] = env_key
         st.session_state["active_plan"] = plan
@@ -48,199 +206,105 @@ def _init_session_state(output_dir: Path) -> None:
 
 
 def main() -> None:
+    if "ui_theme" not in st.session_state:
+        st.session_state["ui_theme"] = "light"
+
+    _apply_theme_and_layout_css(st.session_state["ui_theme"])
     secrets_status = configure_runtime_secrets()
 
-    # ==========================================================================
-    # BARRA LATERAL · CONTROL DEL JEFE DE TURNO
-    # ==========================================================================
-    with st.sidebar:
-        st.title("🚲 SmartRebalance ZGZ")
-        st.caption("Centro de control de rebalanceo · Bizi Zaragoza (276 estaciones)")
-
-        # 1. Entorno y directorio de salida
-        st.markdown("### 1. Entorno de ejecución")
-        env_mode = st.radio(
-            "Directorio de salida",
-            options=["Pruebas / Demo (data/routes_test)", "Producción (data/routes)"],
-            index=0,
-            help="Usa data/routes_test para demostraciones sin alterar logs/fleet_history.jsonl.",
-        )
-        output_dir = get_output_dir(env_mode)
-        _init_session_state(output_dir)
-
-        # Selección de timestamp objetivo
-        available_ts = load_available_timestamps()
-        ts_mode = st.radio(
-            "Instante objetivo",
-            options=["Último disponible", "Seleccionar de predicciones"],
-            index=0,
-            horizontal=True,
-        )
-        timestamp_iso = None
-        if ts_mode == "Seleccionar de predicciones":
-            if available_ts:
-                timestamp_iso = st.selectbox("Timestamp (Europe/Madrid)", options=available_ts)
-            else:
-                st.warning("No se encontraron predicciones en `data/predictions/predictions_lgbm.parquet`.")
-
-        st.divider()
-
-        # 2. Continuidad de flota y turnos
-        st.markdown("### 2. Continuidad de flota")
-        fleet_state = load_current_fleet_state(output_dir)
-        if fleet_state:
-            st.success(f"`fleet_state.json` detectado ({len(fleet_state)} vans): encadenará ciclo.")
+    # 1. Restaurar sesión desde URL si el usuario pulsó F5
+    auth_role = st.session_state.get("auth_role")
+    if auth_role not in ("operator", "admin"):
+        token = st.query_params.get("session", "")
+        restored_role, restored_user = verify_session_token(token)
+        if restored_role and restored_user:
+            st.session_state["auth_role"] = restored_role
+            st.session_state["auth_user"] = restored_user
+            auth_role = restored_role
         else:
-            st.info("Sin `fleet_state.json`: saldrá desde **Base Cogullada**.")
+            st.query_params.pop("session", None)
+            render_login_view()
+            return
 
-        reset_depot = st.checkbox("Forzar salida desde Cogullada (`reset_depot`)", value=False)
-        return_to_base = st.checkbox("Incluir regreso a Cogullada (`return_to_base`)", value=False)
-        use_shift_schedule = st.checkbox("Aplicar turnos continuos de 8 h", value=True)
-        enable_cascade = st.checkbox("Política adaptativa en cascada (3 niveles)", value=True)
+    output_dir = get_output_dir("Producción (data/routes)")
+    _init_session_state(output_dir)
 
-        clean_output = st.checkbox("Limpiar carpeta antes de ejecutar (`clean_output`)", value=False)
-        confirm_clean = True
-        if clean_output:
-            confirm_clean = st.checkbox(
-                f"Confirmo vaciar `{output_dir.name}/` antes del despacho",
-                value=False,
-            )
+    # 2. Portal de Administrador (módulo independiente)
+    if auth_role == "admin":
+        render_admin_portal(output_dir=output_dir, secrets_status=secrets_status)
+        return
 
-        st.divider()
+    controls = render_operator_sidebar(
+        output_dir=output_dir,
+        secrets_status=secrets_status,
+    )
 
-        # 3. Etapas del pipeline
-        st.markdown("### 3. Etapas del pipeline")
-        skip_etl = st.toggle("Omitir ETL (`skip_etl`)", value=True)
-        skip_predict = st.toggle("Omitir inferencia LightGBM (`skip_predict`)", value=True)
-
-        st.divider()
-
-        # 4. Regulación de tau_mode (Agente LLM vs. Override manual)
-        st.markdown("### 4. Regulación de $\\tau_{\\text{mode}}$")
-        tau_control = st.radio(
-            "Modo de decisión",
-            options=["Agente autónomo (Gemini + Open-Meteo)", "Override manual"],
-            index=0,
+    if controls.get("clear_cache_clicked"):
+        removed_count = clear_routes_cache(output_dir)
+        for key in ("active_plan", "active_map_html", "active_plan_path", "active_html_path"):
+            st.session_state[key] = None
+        st.toast(
+            f"Caché borrada ({removed_count} archivos). El próximo despacho saldrá desde base (Cogullada).",
+            icon="🗑️",
         )
+        st.rerun()
 
-        tau_mode_override = None
-        horizonte_override = "+1h/+2h"
-        contexto_extra = "Sin incidencias especiales reportadas en Zaragoza."
-
-        if tau_control == "Override manual":
-            tau_mode_override = st.slider(
-                "Valor manual de τ_mode",
-                min_value=0.0,
-                max_value=1.0,
-                value=0.55,
-                step=0.05,
-                help="0.00 = Reactivo puro · 0.50 = Híbrido · 1.00 = Predictivo puro",
-            )
-            horizonte_override = st.selectbox(
-                "Horizonte prioritario",
-                options=["+1h", "+1h/+2h", "+2h", "+2h/+3h"],
-                index=1,
-            )
-        else:
-            if not secrets_status["gemini"]:
-                st.warning("No se detectó `GEMINI_API_KEY`; el agente usará fallback determinista.")
-            contexto_extra = st.text_area(
-                "Contexto operativo / incidencias",
-                value=contexto_extra,
-                height=75,
-                help="Ej.: Partido en La Romareda y corte en Paseo Independencia.",
-            )
-
-        st.divider()
-
-        # Botón de disparo
-        run_disabled = clean_output and not confirm_clean
-        run_clicked = st.button(
-            "Ejecutar ciclo de despacho",
-            type="primary",
-            use_container_width=True,
-            disabled=run_disabled,
-        )
-
-    # ==========================================================================
-    # EJECUCIÓN DEL CICLO (SI SE PULSA EL BOTÓN)
-    # ==========================================================================
-    if run_clicked:
-        with st.status("Ejecutando ciclo de despacho operativo…", expanded=True) as status:
-            st.write(f"Directorio destino: `{output_dir}`")
-            st.write(
-                f"Pipeline: `skip_etl={skip_etl}` · `skip_predict={skip_predict}` · "
-                f"`turnos_8h={use_shift_schedule}` · `cascada={enable_cascade}`"
-            )
+    if controls["run_clicked"]:
+        with st.status("Calculando rutas óptimas para la flota…", expanded=True) as status:
             try:
                 plan, map_html, plan_path, html_path = execute_dispatch_from_ui(
                     output_dir=output_dir,
-                    clean_output=clean_output,
-                    reset_depot=reset_depot,
-                    return_to_base=return_to_base,
-                    skip_etl=skip_etl,
-                    skip_predict=skip_predict,
-                    timestamp_iso=timestamp_iso,
-                    tau_mode_override=tau_mode_override,
-                    horizonte_override=horizonte_override,
-                    contexto_extra=contexto_extra,
-                    use_shift_schedule=use_shift_schedule,
-                    enable_cascade=enable_cascade,
+                    clean_output=controls["clean_output"],
+                    reset_depot=controls["reset_depot"],
+                    return_to_base=controls["return_to_base"],
+                    skip_etl=controls["skip_etl"],
+                    skip_predict=controls["skip_predict"],
+                    timestamp_iso=controls["timestamp_iso"],
+                    tau_mode_override=controls["tau_mode_override"],
+                    horizonte_override=controls["horizonte_override"],
+                    contexto_extra=controls["contexto_extra"],
+                    use_shift_schedule=controls["use_shift_schedule"],
+                    enable_cascade=controls["enable_cascade"],
                 )
                 st.session_state["active_plan"] = plan
                 st.session_state["active_map_html"] = map_html
                 st.session_state["active_plan_path"] = plan_path
                 st.session_state["active_html_path"] = html_path
                 status.update(
-                    label=f"Ciclo completado: {plan.plan_id} ({plan.kpis.total_bikes_moved} bicis movidas)",
+                    label=f"Despacho listo: {plan.kpis.total_bikes_moved} bicis en {plan.kpis.total_stops} paradas",
                     state="complete",
                     expanded=False,
                 )
             except Exception as exc:
-                status.update(label="Error durante el ciclo de despacho", state="error", expanded=True)
+                status.update(label="Error durante el cálculo de rutas", state="error", expanded=True)
                 st.exception(exc)
 
-    # ==========================================================================
-    # CUERPO PRINCIPAL · 3 PESTAÑAS
-    # ==========================================================================
-    st.title("SmartRebalance ZGZ · Panel de Despacho Operativo")
-
+    # Cuerpo principal del operario: 2 pestañas limpias
     active_plan = st.session_state.get("active_plan")
     active_map_html = st.session_state.get("active_map_html")
     active_plan_path = st.session_state.get("active_plan_path")
     active_html_path = st.session_state.get("active_html_path")
 
-    fleet_history = load_fleet_history(output_dir)
-    agent_decisions = load_agent_decisions()
-    matching_decision = (
-        find_matching_agent_decision(active_plan, agent_decisions)
-        if active_plan is not None
-        else None
-    )
-    model_metadata = load_model_metadata()
-
-    tab_dispatch, tab_fleet, tab_audit = st.tabs(
-        ["🗺️ Despacho y Mapa", "🚐 Flota y Turnos (8 h)", "📊 Auditoría y LLMOps"]
+    tab_map, tab_fleet, tab_shifts = st.tabs(
+        ["🗺️ Mapa de rutas", "🚐 Flota y hojas de ruta", "📅 Turnos y cuadrante"]
     )
 
-    with tab_dispatch:
+    with tab_map:
         render_dispatch_view(
             plan=active_plan,
             map_html=active_map_html,
             plan_path=active_plan_path,
             html_path=active_html_path,
-            agent_record=matching_decision,
+            show_tau_details=False,
+            show_downloads=False,
+            focus_operator_name=st.session_state.get("auth_user"),
         )
 
     with tab_fleet:
         render_fleet_view(plan=active_plan)
 
-    with tab_audit:
-        render_audit_view(
-            fleet_history=fleet_history,
-            agent_decisions=agent_decisions,
-            model_metadata=model_metadata,
-        )
+    with tab_shifts:
+        render_shifts_view(current_operator=st.session_state.get("auth_user"))
 
 
 if __name__ == "__main__":

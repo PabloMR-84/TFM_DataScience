@@ -21,6 +21,8 @@ VAN_COLORS: list[str] = [
     "#17becf",  # VAN_06 - Cian
 ]
 
+VAN_COLOR_DOTS: list[str] = ["🔵", "🔴", "🟢", "🟣", "🟠", "🩵"]
+
 
 def save_route_plan_json(plan: RoutePlan, output_path: Path) -> Path:
     """Guarda el contrato RoutePlan completo en formato JSON."""
@@ -126,10 +128,42 @@ def export_routes_map_html(
 
     init_map = {v.vehicle_id: v for v in (initial_fleet_state or [])}
 
+    # Cargar nombres de operarios si existe data/fleet/fleet_operators.json
+    van_labels: dict[str, str] = {}
+    operators_file = Path(__file__).resolve().parents[2] / "data" / "fleet" / "fleet_operators.json"
+    if operators_file.exists():
+        try:
+            import pandas as _pd
+            ts_obj = _pd.Timestamp(plan.timestamp_objetivo)
+            day_type = "WEEKEND" if ts_obj.dayofweek >= 5 else "WEEKDAY"
+            hour = int(ts_obj.hour)
+            raw_ops = json.loads(operators_file.read_text(encoding="utf-8")).get(day_type, {})
+            active_shifts = []
+            if day_type == "WEEKDAY":
+                if hour >= 22 or hour < 6: active_shifts.append("Noche")
+                if 6 <= hour < 14: active_shifts.append("Mañana Base")
+                if 7 <= hour < 15: active_shifts.append("Refuerzo Mañana")
+                if 14 <= hour < 22: active_shifts.append("Tarde")
+            else:
+                if 0 <= hour < 8: active_shifts.append("Noche")
+                if 8 <= hour < 16: active_shifts.append("Mañana")
+                if 13 <= hour < 21: active_shifts.append("Refuerzo Ocio")
+                if 16 <= hour < 24: active_shifts.append("Tarde-Noche")
+            for sh in active_shifts:
+                for vid, name in raw_ops.get(sh, {}).items():
+                    if str(name).strip():
+                        short_num = vid.replace("VAN_", "")
+                        van_labels[vid] = f"{short_num} · {str(name).strip()}"
+        except Exception:
+            pass
+
     for idx, route in enumerate(plan.routes):
         color = VAN_COLORS[idx % len(VAN_COLORS)]
+        dot = VAN_COLOR_DOTS[idx % len(VAN_COLOR_DOTS)]
+        short_default = route.vehicle_id.replace("VAN_", "")
+        van_title = van_labels.get(route.vehicle_id, short_default)
         layer_name = (
-            f"{route.vehicle_id} | {len(route.stops)} paradas | "
+            f"{dot} {van_title} | {len(route.stops)} paradas | "
             f"Aprox: {route.approach_time_min:.0f}m + Ruta: {route.route_duration_min:.0f}m"
         )
         fg = folium.FeatureGroup(name=layer_name, show=True)
@@ -214,7 +248,7 @@ def export_routes_map_html(
 
         fg.add_to(fmap)
 
-    folium.LayerControl(collapsed=False).add_to(fmap)
+    folium.LayerControl(collapsed=True).add_to(fmap)
     fmap.save(str(output_path))
     logger.info("Mapa interactivo Folium guardado en %s", output_path)
     return output_path
