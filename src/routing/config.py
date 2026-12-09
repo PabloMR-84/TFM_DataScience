@@ -40,7 +40,7 @@ FALLBACK_TORTUOSITY_FACTOR: float = 1.30
 # ==============================================================================
 NUM_VEHICLES: int = 6
 VEHICLE_CAPACITY: int = 22
-INITIAL_LOAD: int = 11  # 50% de capacidad al salir de base
+INITIAL_LOAD: int = 0  # Se puede partir con furgonetas vacías o con carga inicial (ej. 10 bicis)
 MAX_ROUTE_DURATION_MIN: int = 90  # Techo estricto para la ruta entre paradas
 SERVICE_TIME_MIN: int = 6  # Maniobra + carga/descarga por parada
 SOLVER_TIME_LIMIT_SEC: int = 15

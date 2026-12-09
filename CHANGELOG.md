@@ -8,6 +8,28 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-09
+
+### Added
+- **Hoja de ruta integrada y nuevo cuadrante interactivo para operarios (`app/views/dispatch_view.py`, `app/views/shifts_view.py`, `app/streamlit_app.py`):**
+  - Incorporación de la tabla paso a paso (**Mi hoja de ruta**) en HTML directamente bajo el mapa Folium para el operario autenticado, con columnas estandarizadas (`Parada`, `Recogida`/`Entrega`, `Hora llegada`).
+  - Rediseño completo de **📅 Turnos y cuadrante** con navegación unificada (**👤 Mi cuadrante** y **📋 Toda la plantilla**), barra de 8 botones estilo tarjeta (`Resumen general` + `Lun–Dom`), línea temporal de `24 h` de la unidad, tarjetas de coordinación de relevos y sub-vista de **Horario por día (`00:00 – 24:00`)** diferenciando compañeros (verde) y usuario activo (naranja).
+- **Desplegable técnico enriquecido con explicabilidad del Agente τ (`app/views/dispatch_view.py`, `app/admin_portal.py`):** Conexión de `find_matching_agent_decision()` en el portal de administrador para mostrar en **Mapa de rutas** la fuente de decisión (**Agente τ (LLM)** / respaldo / manual), el reparto porcentual reactivo vs. predictivo, el origen de flota, el estado y tiempo de cómputo del solver OR-Tools (`solver_runtime_sec`), la justificación textual y los factores clave.
+
+### Changed
+- **Salida en vacío desde Base Cogullada (`src/routing/config.py`):** Ajuste de `INITIAL_LOAD` de `11` a `0` para que las furgonetas inicien jornada vacías desde Cogullada y realicen primero recogidas antes de reponer.
+- **Separación estricta de roles y mejora de barra lateral (`app/sidebar.py`, `app/admin_portal.py`):** Restricción del campo de incidencias urbanas, el botón **🔄 Generar nuevo despliegue** y **🗑️ Borrar caché de rutas** al perfil **Administrador**, con reinicio automático del aviso al mensaje por defecto tras cada despliegue exitoso, *tooltip* explicativo del alcance del prototipo y anclaje inferior del bloque de cierre de sesión sin *scroll* innecesario.
+- **Rediseño visual y unificación terminológica de flota (`app/views/fleet_view.py`, `app/backend.py`, `src/routing/export.py`):**
+  - Traducción visual unificada a `Unidad 01` – `Unidad 06` (`format_unit_name()`) y textos 100 % en español (*Laborable* / *Festivo* / *Fin de semana*, *furgonetas*).
+  - Sustitución de `Aprox.` por **Traslado** en tarjetas KPI, tablas, gráfico apilado y leyenda del mapa Folium para evitar ambigüedad con *"aproximadamente"*.
+  - Compactación de la tabla resumen integrando también las unidades en reserva (`Base Cogullada`), alineación del selector de unidad con la descarga `.csv`, tabla HTML con píldoras de color en `Acción` y curva de carga coloreada con `VAN_COLORS` del mapa.
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `app/README.md`, `src/README.md`, `data/README.md`, `.gitignore`):** Actualización a versión `0.6.3`, sincronización de la documentación modular (incluyendo `data/fleet/fleet_operators.json` y subcarpetas diarias `YYYY-MM-DD/`) y mejora de estructura y comentarios en `.gitignore`.
+
+### Fixed
+- **Resolución de días festivos en turnos y leyenda del mapa (`app/backend.py`, `src/routing/export.py`, `src/routing/cli.py`):** Incorporación de `_resolve_effective_day_type()` sobre `dim_calendar.parquet` en `get_shift_overview()` y propagación de `day_type_effective` a `export_routes_map_html()` para evitar que un festivo entre semana muestre dotación de `WEEKDAY` o deje unidades sin operario titular (añadiendo además respaldo explícito `Refuerzo / Sin titular`).
+- **Tope físico de 6 unidades en cuadrante de cobertura (`app/views/shifts_view.py`):** Etiquetado como **Guardia / Reserva en base** de los operarios de cobertura que no cubren vacante de vehículo ese día, excluyéndolos del contador de unidades simultáneas en calle.
+- **Arranque del punto de entrada (`app/streamlit_app.py`):** Corrección de la indentación del bloque `if __name__ == "__main__":` para garantizar la invocación de `main()`.
+
 ## [0.6.2] - 2026-12-08
 
 ### Added

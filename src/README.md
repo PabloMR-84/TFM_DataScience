@@ -38,9 +38,9 @@ src/
 │   ├── shifts.py           # Calendario de turnos continuos de 8h (sin turnos partidos)
 │   ├── network.py          # Matriz OD (276x276) y conexión viaria Dijkstra con el garaje (OSMnx)
 │   ├── demand.py           # Umbrales calibrados, política adaptativa en 3 niveles y drop_penalty
-│   ├── solver.py           # Solver CVRPPD con orígenes reales y aproximación desacoplada de 90 min
+│   ├── solver.py           # Solver CVRPPD con orígenes reales y traslado inicial desacoplado de 90 min
 │   ├── export.py           # Persistencia JSON (route_plan, fleet_state) y mapa Folium (Esri/IGN)
-│   └── cli.py              # Orquestación de ciclo único y punto de entrada CLI (smartrebalance-route)
+│   └── cli.py              # Orquestación de ciclo único, archivo diario YYYY-MM-DD/ y CLI
 │
 ├── orchestration/          # Orquestación operativa end-to-end (coordina etl, modeling, agent y routing)
 │   ├── __init__.py         # Exportaciones públicas del subpaquete orchestration
@@ -108,9 +108,9 @@ Encargado de traducir el estado de la red, las predicciones multi-horizonte y $\
   1. **Nivel 1 (`TIER_1_CRITICO`):** Estaciones por debajo del `20 %` o por encima del umbral calibrado de saturación (`drop_penalty` alto: `22.000–60.000 s`).
   2. **Nivel 2 (`TIER_2_DONANTE_SUAVE`):** Se activa automáticamente cuando existe escasez de donantes críticos frente a la demanda de reposición (ej. tardes laborables `13:00–20:00`). Habilita estaciones holgadas (`>= 55 %` de ocupación real/efectiva y sin riesgo de vaciado previsto) con `drop_penalty` secundario (`4.500–11.000 s`) para que las furgonetas vacías puedan recargar y rescatar estaciones críticas al `0 %`.
   3. **Nivel 3 (`TIER_3_VALLE`):** Salvaguarda de ajuste fino si hay menos de `30` estaciones críticas globales, activando pre-posicionamiento a `+2h/+3h` y estrechando la banda neutra a `[0.35, 0.65]`.
-* **`solver.py`:** Modelo **CVRPPD** en **Google OR-Tools** (`solve_cvrppd`) con orígenes heterogéneos (`depot`, `fleet_state`, `virtual`), regreso a base opcional (`return_to_base`) y doble *callback* para optimizar la aproximación inicial manteniéndola fuera del techo de `90 min`.
-* **`export.py`:** Persiste `route_*.json`, conserva siempre las 6 furgonetas (activas + reserva) en `fleet_state.json` y genera mapas interactivos **Folium** (`export_routes_map_html`) con capas gratuitas sin API key (**Mapa Claro Esri** y **Callejero IGN España**), compatibles tanto en apertura local (`file://`) como embebidas en Streamlit.
-* **`cli.py`:** Expone `run_single_cycle()` y el *entry point* `smartrebalance-route`.
+* **`solver.py`:** Modelo **CVRPPD** en **Google OR-Tools** (`solve_cvrppd`) con orígenes heterogéneos (`depot`, `fleet_state`, `virtual`), regreso a base opcional (`return_to_base`) y doble *callback* para optimizar el traslado inicial manteniéndolo fuera del techo de `90 min`.
+* **`export.py`:** Persiste `route_*.json`, conserva siempre las 6 furgonetas (activas + reserva) en `fleet_state.json` y genera mapas interactivos **Folium** (`export_routes_map_html`) con capas gratuitas sin API key (**Mapa Claro Esri** y **Callejero IGN España**), respetando `day_type_effective` (festivos) al resolver los operarios en la leyenda (`Traslado` + `Ruta`).
+* **`cli.py`:** Expone `run_single_cycle()` y el *entry point* `smartrebalance-route`, archivando los planes y mapas en subcarpetas diarias `YYYY-MM-DD/` y propagando el tipo de día efectivo (`WEEKDAY`/`WEEKEND`) al exportador de mapas.
 
 ### 5. `orchestration` (Orquestación Operativa End-to-End)
 Capa superior que coordina `etl`, `modeling`, `agent` y `routing` manteniendo una dirección de dependencias estricta sin acoplar los subpaquetes entre sí:
