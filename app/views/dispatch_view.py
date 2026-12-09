@@ -48,15 +48,11 @@ def render_dispatch_view(
     with c1:
         st.markdown(
             f"""
-            <div style="padding: 0.25rem 0;">
-                <div style="font-size: 0.875rem; opacity: 0.8; margin-bottom: 0.2rem;">
-                    Corte operativo
-                </div>
-                <div style="font-size: 2.15rem; font-weight: 400; line-height: 1.15;">
-                    {hora_corte}
-                </div>
-                <div style="margin-top: 0.35rem;">
-                    <span style="display: inline-block; background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A; font-size: 0.875rem; font-weight: 500; padding: 0.15rem 0.65rem; border-radius: 999px;">
+            <div class="kpi-card">
+                <div class="kpi-card-label">Corte operativo</div>
+                <div class="kpi-card-value">{hora_corte}</div>
+                <div class="kpi-card-pill-wrap">
+                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
                         {fecha_corte}
                     </span>
                 </div>
@@ -68,17 +64,15 @@ def render_dispatch_view(
     with c2:
         st.markdown(
             f"""
-            <div style="padding: 0.25rem 0;">
-                <div style="font-size: 0.875rem; opacity: 0.8; margin-bottom: 0.2rem;">
-                    Bicis a mover
-                </div>
-                <div style="font-size: 2.15rem; font-weight: 500; line-height: 1.15;">
+            <div class="kpi-card">
+                <div class="kpi-card-label">Bicis a mover</div>
+                <div class="kpi-card-value" style="font-weight: 500;">
                     <span style="color: #16A34A;">↑{k.total_pickups}</span>
                     <span style="opacity: 0.45; font-weight: 300;"> / </span>
                     <span style="color: #2563EB;">↓{k.total_dropoffs}</span>
                 </div>
-                <div style="margin-top: 0.35rem;">
-                    <span style="display: inline-block; background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A; font-size: 0.875rem; font-weight: 500; padding: 0.15rem 0.65rem; border-radius: 999px;">
+                <div class="kpi-card-pill-wrap">
+                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
                         ↑ {k.active_vehicles} furgonetas activas
                     </span>
                 </div>
@@ -90,15 +84,11 @@ def render_dispatch_view(
     with c3:
         st.markdown(
             f"""
-            <div style="padding: 0.25rem 0;">
-                <div style="font-size: 0.875rem; opacity: 0.8; margin-bottom: 0.2rem;">
-                    Paradas totales
-                </div>
-                <div style="font-size: 2.15rem; font-weight: 400; line-height: 1.15;">
-                    {k.total_stops}
-                </div>
-                <div style="margin-top: 0.35rem;">
-                    <span style="display: inline-block; background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A; font-size: 0.875rem; font-weight: 500; padding: 0.15rem 0.65rem; border-radius: 999px;">
+            <div class="kpi-card">
+                <div class="kpi-card-label">Paradas totales</div>
+                <div class="kpi-card-value">{k.total_stops}</div>
+                <div class="kpi-card-pill-wrap">
+                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
                         Distancia: {k.total_distance_km:.1f} km
                     </span>
                 </div>
@@ -110,15 +100,11 @@ def render_dispatch_view(
     with c4:
         st.markdown(
             f"""
-            <div style="padding: 0.25rem 0;">
-                <div style="font-size: 0.875rem; opacity: 0.8; margin-bottom: 0.2rem;">
-                    Duración máx.
-                </div>
-                <div style="font-size: 2.15rem; font-weight: 400; line-height: 1.15;">
-                    {k.max_route_duration_min:.0f} min
-                </div>
-                <div style="margin-top: 0.35rem;">
-                    <span style="display: inline-block; background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A; font-size: 0.875rem; font-weight: 500; padding: 0.15rem 0.65rem; border-radius: 999px;">
+            <div class="kpi-card">
+                <div class="kpi-card-label">Duración máx.</div>
+                <div class="kpi-card-value">{k.max_route_duration_min:.0f} min</div>
+                <div class="kpi-card-pill-wrap">
+                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
                         Límite ≤ 90 min
                     </span>
                 </div>
@@ -127,7 +113,86 @@ def render_dispatch_view(
             unsafe_allow_html=True,
         )
 
-   # Mapa interactivo ocupando el protagonismo inmediato de la pantalla (sin marca Leaflet)
+    # Bloque técnico opcional (oculto para el operario; visible en modo administrador)
+    if show_tau_details:
+        st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)
+        with st.expander(
+            f"Detalle técnico · τ_mode = {plan.tau_mode:.2f} ({plan.regimen})",
+            expanded=False,
+        ):
+            # 1. Metadatos de decisión y ejecución del solver
+            fuente_raw = (
+                str(agent_record.get("fuente_decision", "LLM_AGENT")).upper()
+                if agent_record is not None
+                else "MANUAL"
+            )
+            fuente_map = {
+                "LLM_AGENT": "Agente τ (LLM)",
+                "FALLBACK_DETERMINISTA": "Respaldo determinista",
+                "MANUAL": "Manual / Sin traza",
+            }
+            fuente_lbl = fuente_map.get(fuente_raw, fuente_raw)
+
+            peso_pred = int(round(plan.tau_mode * 100))
+            peso_reac = 100 - peso_pred
+            origen_lbl = (
+                "Base (Cogullada)"
+                if getattr(plan, "start_mode", "depot") == "depot"
+                else "Encadenado (en calle)"
+            )
+            retorno_lbl = " · Con retorno" if getattr(plan, "return_to_base", False) else ""
+
+            solver_status_raw = str(getattr(plan, "solver_status", "OK")).upper()
+            solver_status_map = {
+                "OPTIMAL_OR_FEASIBLE": "Óptimo / Factible",
+                "NO_CANDIDATES": "Sin candidatas",
+                "NO_SOLUTION": "Sin solución",
+            }
+            solver_lbl = solver_status_map.get(solver_status_raw, solver_status_raw)
+            runtime_sec = getattr(plan, "solver_runtime_sec", None)
+            solver_txt = (
+                f"{solver_lbl} ({runtime_sec:.1f} s)"
+                if isinstance(runtime_sec, (int, float))
+                else solver_lbl
+            )
+
+            t1, t2, t3, t4 = st.columns(4)
+            t1.markdown(f"**Fuente decisión**<br>{fuente_lbl}", unsafe_allow_html=True)
+            t2.markdown(
+                f"**Balance (Reac. / Pred.)**<br>{peso_reac}% / {peso_pred}% · `{plan.horizonte_prioritario}`",
+                unsafe_allow_html=True,
+            )
+            t3.markdown(
+                f"**Origen flota**<br>{origen_lbl}{retorno_lbl}",
+                unsafe_allow_html=True,
+            )
+            t4.markdown(f"**Solver OR-Tools**<br>{solver_txt}", unsafe_allow_html=True)
+
+            st.markdown(
+                '<hr style="margin: 0.55rem 0 0.75rem 0; border: none; '
+                'border-top: 1px solid rgba(156, 163, 175, 0.3);" />',
+                unsafe_allow_html=True,
+            )
+
+            # 2. Explicabilidad del agente (o aviso si no hay registro asociado)
+            if agent_record is not None:
+                dec = agent_record.get("decision", {})
+                justificacion = dec.get("justificacion", "").strip()
+                factores = dec.get("factores_clave", [])
+
+                if justificacion:
+                    st.markdown(f"**Justificación del agente:** {justificacion}")
+                if factores:
+                    tags = " · ".join(f"`{f}`" for f in factores)
+                    st.markdown(f"**Factores clave:** {tags}")
+            else:
+                st.caption(
+                    f"Plan resuelto con τ = {plan.tau_mode:.2f} en régimen **{plan.regimen}** "
+                    f"(horizonte **{plan.horizonte_prioritario}**) sin registro asociado del agente LLM "
+                    f"para este corte (modo manual o sin coincidencia en `agent_decisions.jsonl`)."
+                )
+
+    # Mapa interactivo ocupando el protagonismo inmediato de la pantalla (sin marca Leaflet)
     if map_html:
         clean_map_html = map_html.replace(
             "</head>",
@@ -143,6 +208,57 @@ def render_dispatch_view(
         <script>
         window.addEventListener("load", function() {{
             setTimeout(function() {{
+                // 0. Botón nativo de centrado en la barra de zoom (+ / -)
+                var leafletMap = null;
+                if (typeof L !== "undefined") {{
+                    var keys = Object.keys(window);
+                    for (var i = 0; i < keys.length; i++) {{
+                        try {{
+                            if (window[keys[i]] instanceof L.Map) {{
+                                leafletMap = window[keys[i]];
+                                break;
+                            }}
+                        }} catch (err) {{}}
+                    }}
+                }}
+
+                if (leafletMap) {{
+                    var initialCenter = leafletMap.getCenter();
+                    var initialZoom = leafletMap.getZoom();
+                    var zoomBar = document.querySelector(".leaflet-control-zoom");
+                    if (zoomBar && !zoomBar.querySelector(".leaflet-control-zoom-center")) {{
+                        var centerBtn = document.createElement("a");
+                        centerBtn.className = "leaflet-control-zoom-center";
+                        centerBtn.href = "#";
+                        centerBtn.title = "Centrar en la zona de rutas";
+                        centerBtn.setAttribute("role", "button");
+                        centerBtn.setAttribute("aria-label", "Centrar en la zona de rutas");
+                        centerBtn.style.cssText = "display:flex; align-items:center; justify-content:center;";
+                        centerBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line></svg>';
+
+                        if (L.DomEvent && L.DomEvent.disableClickPropagation) {{
+                            L.DomEvent.disableClickPropagation(centerBtn);
+                        }}
+                        centerBtn.addEventListener("click", function(e) {{
+                            e.preventDefault();
+                            e.stopPropagation();
+                            var bounds = L.latLngBounds([]);
+                            leafletMap.eachLayer(function(layer) {{
+                                if (layer instanceof L.Polyline && !(layer instanceof L.Polygon)) {{
+                                    var b = layer.getBounds();
+                                    if (b && b.isValid()) bounds.extend(b);
+                                }}
+                            }});
+                            if (bounds.isValid()) {{
+                                leafletMap.fitBounds(bounds, {{ padding: [35, 35], maxZoom: 15, animate: true }});
+                            }} else {{
+                                leafletMap.setView(initialCenter, initialZoom, {{ animate: true }});
+                            }}
+                        }});
+                        zoomBar.appendChild(centerBtn);
+                    }}
+                }}
+
                 var overlays = document.querySelector(".leaflet-control-layers-overlays");
                 if (!overlays) return;
 
@@ -289,81 +405,3 @@ def render_dispatch_view(
                 mime="application/json",
                 use_container_width=True,
             )
-
-    # Bloque técnico opcional (oculto para el operario; visible en modo administrador)
-    if show_tau_details:
-        with st.expander(
-            f"Detalle técnico · τ_mode = {plan.tau_mode:.2f} ({plan.regimen})",
-            expanded=False,
-        ):
-            # 1. Metadatos de decisión y ejecución del solver
-            fuente_raw = (
-                str(agent_record.get("fuente_decision", "LLM_AGENT")).upper()
-                if agent_record is not None
-                else "MANUAL"
-            )
-            fuente_map = {
-                "LLM_AGENT": "Agente τ (LLM)",
-                "FALLBACK_DETERMINISTA": "Respaldo determinista",
-                "MANUAL": "Manual / Sin traza",
-            }
-            fuente_lbl = fuente_map.get(fuente_raw, fuente_raw)
-
-            peso_pred = int(round(plan.tau_mode * 100))
-            peso_reac = 100 - peso_pred
-            origen_lbl = (
-                "Base (Cogullada)"
-                if getattr(plan, "start_mode", "depot") == "depot"
-                else "Encadenado (en calle)"
-            )
-            retorno_lbl = " · Con retorno" if getattr(plan, "return_to_base", False) else ""
-
-            solver_status_raw = str(getattr(plan, "solver_status", "OK")).upper()
-            solver_status_map = {
-                "OPTIMAL_OR_FEASIBLE": "Óptimo / Factible",
-                "NO_CANDIDATES": "Sin candidatas",
-                "NO_SOLUTION": "Sin solución",
-            }
-            solver_lbl = solver_status_map.get(solver_status_raw, solver_status_raw)
-            runtime_sec = getattr(plan, "solver_runtime_sec", None)
-            solver_txt = (
-                f"{solver_lbl} ({runtime_sec:.1f} s)"
-                if isinstance(runtime_sec, (int, float))
-                else solver_lbl
-            )
-
-            t1, t2, t3, t4 = st.columns(4)
-            t1.markdown(f"**Fuente decisión**<br>{fuente_lbl}", unsafe_allow_html=True)
-            t2.markdown(
-                f"**Balance (Reac. / Pred.)**<br>{peso_reac}% / {peso_pred}% · `{plan.horizonte_prioritario}`",
-                unsafe_allow_html=True,
-            )
-            t3.markdown(
-                f"**Origen flota**<br>{origen_lbl}{retorno_lbl}",
-                unsafe_allow_html=True,
-            )
-            t4.markdown(f"**Solver OR-Tools**<br>{solver_txt}", unsafe_allow_html=True)
-
-            st.markdown(
-                '<hr style="margin: 0.55rem 0 0.75rem 0; border: none; '
-                'border-top: 1px solid rgba(156, 163, 175, 0.3);" />',
-                unsafe_allow_html=True,
-            )
-
-            # 2. Explicabilidad del agente (o aviso si no hay registro asociado)
-            if agent_record is not None:
-                dec = agent_record.get("decision", {})
-                justificacion = dec.get("justificacion", "").strip()
-                factores = dec.get("factores_clave", [])
-
-                if justificacion:
-                    st.markdown(f"**Justificación del agente:** {justificacion}")
-                if factores:
-                    tags = " · ".join(f"`{f}`" for f in factores)
-                    st.markdown(f"**Factores clave:** {tags}")
-            else:
-                st.caption(
-                    f"Plan resuelto con τ = {plan.tau_mode:.2f} en régimen **{plan.regimen}** "
-                    f"(horizonte **{plan.horizonte_prioritario}**) sin registro asociado del agente LLM "
-                    f"para este corte (modo manual o sin coincidencia en `agent_decisions.jsonl`)."
-                )

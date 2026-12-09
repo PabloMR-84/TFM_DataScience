@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Optional
 
 import pandas as pd
@@ -31,16 +32,11 @@ def _render_kpi_card(
 ) -> None:
     st.markdown(
         f"""
-        <div style="padding: 0.25rem 0;">
-            <div style="font-size: 0.875rem; opacity: 0.8; margin-bottom: 0.2rem;">
-                {label}
-            </div>
-            <div style="font-size: 2.0rem; font-weight: 400; line-height: 1.15;">
-                {value}
-            </div>
-            <div style="margin-top: 0.35rem;">
-                <span style="display: inline-block; background-color: {pill_bg}; color: {pill_fg};
-                             font-size: 0.82rem; font-weight: 500; padding: 0.15rem 0.65rem; border-radius: 999px;">
+        <div class="kpi-card">
+            <div class="kpi-card-label">{label}</div>
+            <div class="kpi-card-value">{value}</div>
+            <div class="kpi-card-pill-wrap">
+                <span class="kpi-card-pill" style="background-color: {pill_bg}; color: {pill_fg};">
                     {pill}
                 </span>
             </div>
@@ -48,6 +44,43 @@ def _render_kpi_card(
         """,
         unsafe_allow_html=True,
     )
+
+
+def _style_fleet_summary(df_summary: pd.DataFrame):
+    """Aplica jerarquía tipográfica y matices discretos al resumen operativo por unidad."""
+
+    def _style_row(row: pd.Series) -> list[str]:
+        is_reserve = "En reserva" in str(row.get("Operario", ""))
+        styles: list[str] = []
+        for col in row.index:
+            val = str(row[col])
+            if is_reserve:
+                if col == "Unidad":
+                    styles.append(
+                        "background-color: rgba(180, 83, 9, 0.08); color: #B45309; font-weight: 600;"
+                    )
+                elif col == "Operario":
+                    styles.append(
+                        "background-color: rgba(180, 83, 9, 0.08); color: #B45309; font-weight: 500;"
+                    )
+                elif val == "—":
+                    styles.append("background-color: rgba(180, 83, 9, 0.05); color: #9CA3AF;")
+                else:
+                    styles.append("background-color: rgba(180, 83, 9, 0.08); opacity: 0.85;")
+            else:
+                if col == "Unidad":
+                    styles.append("font-weight: 600;")
+                elif col == "Bicis":
+                    styles.append("color: #1B7F3A; font-weight: 600;")
+                elif col == "Total (m)":
+                    styles.append("font-weight: 600;")
+                elif col in ("Traslado (m)", "Ruta (m)", "Carga"):
+                    styles.append("opacity: 0.80;")
+                else:
+                    styles.append("")
+        return styles
+
+    return df_summary.style.apply(_style_row, axis=1)
 
 
 def render_fleet_view(plan: Optional[RoutePlan]) -> None:
@@ -62,17 +95,27 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
     # 1. Bloque superior: estado de la flota y turnos activos
     st.subheader("Estado de la flota y turnos activos")
 
+    weekdays_es = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+    try:
+        dt_obj = datetime.fromisoformat(plan.timestamp_objetivo)
+        fecha_pill = f"{weekdays_es[dt_obj.weekday()]} · {dt_obj.strftime('%d-%m-%Y')}"
+    except ValueError:
+        parts = plan.timestamp_objetivo[:10].split("-")
+        fecha_pill = (
+            f"{parts[2]}-{parts[1]}-{parts[0]}"
+            if len(parts) == 3
+            else plan.timestamp_objetivo[:10]
+        )
+
     is_holiday = bool(shift_info.get("is_holiday", False))
     day_type_raw = shift_info["day_type"]
     if is_holiday:
         day_label = "Festivo"
-        day_pill = "Calendario festivo / fin de semana"
     elif day_type_raw == "WEEKEND":
         day_label = "Fin de semana"
-        day_pill = "Calendario fin de semana"
     else:
         day_label = "Laborable"
-        day_pill = "Calendario L–V"
+    day_pill = fecha_pill
 
     active_count = len(shift_info["active_vehicle_ids"])
     scheduled_count = int(shift_info["active_vans_scheduled"])
@@ -110,12 +153,8 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
             _render_kpi_card("Unidades en reserva", "0", "Flota completa en calle")
 
     if shifts_es:
+        st.markdown("<div style='height:0.45rem;'></div>", unsafe_allow_html=True)
         st.caption("**Turnos continuos de 8 h activos:** " + " · ".join(shifts_es))
-    if standby_ids:
-        st.caption(
-            f"**Reserva / taller:** {', '.join(format_unit_name(v) for v in standby_ids)} — "
-            f"{shift_info['standby_label']}."
-        )
 
     st.markdown(
         '<hr style="margin: 0.75rem 0 1rem 0; border: none; border-top: 1px solid rgba(156,163,175,0.3);" />',
@@ -177,7 +216,8 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
         )
 
     st.markdown("### Resumen operativo por unidad")
-    st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+    df_fleet_summary = pd.DataFrame(summary_rows)
+    st.dataframe(_style_fleet_summary(df_fleet_summary), use_container_width=True, hide_index=True)
 
     # Gráfico Plotly de desglose de tiempos solo para unidades activas
     fig_time = px.bar(
@@ -296,12 +336,40 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
         return
 
     # Tabla HTML limpia (sin scroll vertical, decimales homogéneos y píldoras en Acción)
+    origin_label = _format_location(
+        route.start_location_type, route.start_station_id, short=False
+    )
+    origin_badge = (
+        '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+        'font-size:0.8rem; font-weight:600; background:rgba(156,163,175,0.18); color:#6B7280;">'
+        'Salida</span>'
+    )
+    origin_row = {
+        "Parada": "0",
+        "Estación": origin_label,
+        "Acción": origin_badge,
+        "Bicis": "—",
+        "Carga tras parada": f"{route.initial_load}/{VEHICLE_CAPACITY}",
+        "Conducción (min)": "—",
+        "Dist. (km)": "—",
+        "Acum. (min)": "—",
+        "Hora llegada": "—",
+    }
+
     headers_html = "".join(
         f'<th style="text-align:left; padding:10px 12px; font-size:0.84rem; '
         f'border-bottom:1px solid rgba(156,163,175,0.35); opacity:0.8;">{col}</th>'
         for col in stops_rows[0].keys()
     )
-    body_rows = []
+    body_rows = [
+        '<tr style="background:rgba(156,163,175,0.05); opacity:0.75;">'
+        + "".join(
+            f'<td style="padding:9px 12px; font-size:0.88rem; '
+            f'border-bottom:1px solid rgba(156,163,175,0.2);">{val}</td>'
+            for val in origin_row.values()
+        )
+        + "</tr>"
+    ]
     for row in stops_rows:
         cells = []
         for col, val in row.items():

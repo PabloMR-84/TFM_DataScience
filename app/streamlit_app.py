@@ -80,7 +80,46 @@ def _apply_theme_and_layout_css(theme: str) -> None:
                 padding-bottom: 1rem !important;
             }}
             div[data-testid="stMetric"] {{
-                padding: 0.25rem 0;
+            padding: 0.25rem 0;
+            }}
+            .kpi-card {{
+                border: 1px solid rgba(156, 163, 175, 0.24);
+                border-radius: 12px;
+                padding: 0.75rem 0.65rem;
+                text-align: center;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                min-height: 112px;
+                background: rgba(156, 163, 175, 0.03);
+            }}
+            .kpi-card-label {{
+                font-size: 0.85rem;
+                opacity: 0.78;
+                margin-bottom: 0.25rem;
+                line-height: 1.2;
+            }}
+            .kpi-card-value {{
+                font-size: 2.05rem;
+                font-weight: 400;
+                line-height: 1.15;
+                white-space: nowrap;
+            }}
+            .kpi-card-pill-wrap {{
+                margin-top: 0.42rem;
+                display: flex;
+                justify-content: center;
+            }}
+            .kpi-card-pill {{
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                font-size: 0.82rem;
+                font-weight: 500;
+                padding: 0.16rem 0.7rem;
+                border-radius: 999px;
+                white-space: nowrap;
             }}
             
             /* Separación entre la línea de las pestañas y las 4 tarjetas */

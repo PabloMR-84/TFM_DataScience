@@ -10,10 +10,16 @@ from app.backend import (
     clear_routes_cache,
     execute_dispatch_from_ui,
     find_matching_agent_decision,
+    load_agent_decisions,
+    load_fleet_history,
+    load_model_metadata,
+    load_training_history,
 )
 from app.sidebar import render_operator_sidebar
+from app.views.audit_view import render_audit_view
 from app.views.dispatch_view import render_dispatch_view
 from app.views.fleet_view import render_fleet_view
+from app.views.shifts_view import render_shifts_view
 
 def render_admin_portal(
     output_dir: Path,
@@ -76,7 +82,14 @@ def render_admin_portal(
     active_plan_path = st.session_state.get("active_plan_path")
     active_html_path = st.session_state.get("active_html_path")
 
-    tab_map, tab_fleet = st.tabs(["🗺️ Mapa de rutas", "🚐 Flota y hojas de ruta"])
+    tab_map, tab_fleet, tab_shifts, tab_audit = st.tabs(
+        [
+            "🗺️ Mapa de rutas",
+            "🚐 Flota y hojas de ruta",
+            "📅 Turnos y plantilla",
+            "📊 Auditoría y MLOps",
+        ]
+    )
 
     with tab_map:
         agent_record = (
@@ -97,3 +110,14 @@ def render_admin_portal(
 
     with tab_fleet:
         render_fleet_view(plan=active_plan)
+
+    with tab_shifts:
+        render_shifts_view(current_operator=None, is_admin=True)
+
+    with tab_audit:
+        render_audit_view(
+            fleet_history=load_fleet_history(output_dir),
+            agent_decisions=load_agent_decisions(),
+            model_meta=load_model_metadata(),
+            training_history=load_training_history(),
+        )
