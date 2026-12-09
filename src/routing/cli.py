@@ -316,6 +316,7 @@ def run_single_cycle(
             output_path=day_dir / f"{plan.plan_id}.html",
             graph_path=graph_path,
             initial_fleet_state=active_fleet,
+            day_type_effective=shift_info["day_type"],
         )
 
     # Resumen por consola

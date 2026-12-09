@@ -50,35 +50,91 @@ def render_operator_sidebar(
         else:
             st.info("Inicio de jornada: salida desde **Base Cogullada**.")
 
-        st.divider()
+        is_admin = st.session_state.get("auth_role") == "admin"
+        default_contexto = "Sin incidencias especiales reportadas en Zaragoza."
+        contexto_extra = default_contexto
+        run_clicked = False
+        clear_cache_clicked = False
 
-        # Reporte rápido de incidencias urbanas para el agente
-        contexto_extra = st.text_area(
-            "Incidencias o avisos en Zaragoza",
-            value="Sin incidencias especiales reportadas en Zaragoza.",
-            height=90,
-            help="Ej.: Cortes de tráfico, lluvia fuerte, partido en La Romareda...",
+        if is_admin:
+            st.divider()
+
+            # Reporte rápido de incidencias urbanas para el agente
+            if (
+                st.session_state.pop("reset_contexto_extra", False)
+                or "sidebar_contexto_extra" not in st.session_state
+            ):
+                st.session_state["sidebar_contexto_extra"] = default_contexto
+
+            contexto_extra = st.text_area(
+                "Incidencias o avisos en Zaragoza",
+                key="sidebar_contexto_extra",
+                height=85,
+                help=(
+                    "**Prototipo (contexto para el Agente τ):**\n\n"
+                    "- **Cuándo influye:** únicamente en la **siguiente generación de rutas** "
+                    "(no recalcula al instante), ayudando al agente LLM a ajustar `τ_mode` y el horizonte.\n"
+                    "- **En qué NO influye:** no corta calles, no bloquea estaciones en OR-Tools "
+                    "y se ignora si usas `τ_mode` en modo manual.\n\n"
+                    "*Ej.: Partido en La Romareda, huelga de tranvía, lluvia fuerte…*"
+                ),
+            )
+
+            if not secrets_status.get("gemini", False):
+                st.caption("⚠️ Modo respaldo automático activo (sin clave Gemini).")
+
+            run_clicked = st.button(
+                "🔄 Generar nuevo despliegue",
+                type="primary",
+                use_container_width=True,
+                key="btn_run_dispatch",
+            )
+
+            clear_cache_clicked = st.button(
+                "🗑️ Borrar caché de rutas",
+                use_container_width=True,
+                help="Elimina las rutas guardadas y fleet_state.json para que el próximo cálculo salga desde Cogullada.",
+                key="btn_clear_routes_cache",
+            )
+
+        # Fijar el bloque de cierre de sesión al borde inferior sin scroll innecesario
+        st.markdown(
+            """
+            <style>
+            [data-testid="stSidebar"] > div:first-child,
+            [data-testid="stSidebarContent"] {
+                display: flex !important;
+                flex-direction: column !important;
+                height: 100% !important;
+            }
+            [data-testid="stSidebarHeader"] {
+                flex: 0 0 auto !important;
+            }
+            [data-testid="stSidebarUserContent"] {
+                display: flex !important;
+                flex-direction: column !important;
+                flex: 1 1 auto !important;
+                padding-bottom: 1.75rem !important;
+                box-sizing: border-box !important;
+            }
+            [data-testid="stSidebarUserContent"] > div,
+            [data-testid="stSidebarUserContent"] > div > div:has(> [data-testid="stVerticalBlock"]),
+            [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]:has(> div .sidebar-footer-anchor) {
+                display: flex !important;
+                flex-direction: column !important;
+                flex: 1 1 auto !important;
+            }
+            [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] > div:has(.sidebar-footer-anchor) {
+                margin-top: auto !important;
+                padding-top: 0.75rem !important;
+            }
+            </style>
+            <span class="sidebar-footer-anchor"></span>
+            <hr style="margin: 0 0 0.25rem 0; border: none; border-top: 1px solid rgba(156, 163, 175, 0.35);" />
+            """,
+            unsafe_allow_html=True,
         )
 
-        if not secrets_status.get("gemini", False):
-            st.caption("⚠️ Modo respaldo automático activo (sin clave Gemini).")
-
-        run_clicked = st.button(
-            "🔄 Generar nuevo despacho",
-            type="primary",
-            use_container_width=True,
-            key="btn_run_dispatch",
-        )
-
-        clear_cache_clicked = st.button(
-            "🗑️ Borrar caché de rutas",
-            use_container_width=True,
-            help="Elimina las rutas guardadas y fleet_state.json para que el próximo cálculo salga desde Cogullada.",
-            key="btn_clear_routes_cache",
-        )   
-
-        # Espacio reservado al fondo para el futuro acceso administrador
-        st.divider()
         auth_user = st.session_state.get("auth_user", "")
         if auth_user:
             st.caption(f"Sesión activa: **{auth_user}**")
@@ -88,7 +144,6 @@ def render_operator_sidebar(
             st.query_params.pop("session", None)
             st.rerun()
         
-
     return {
         "run_clicked": run_clicked,
         "clear_cache_clicked": clear_cache_clicked,

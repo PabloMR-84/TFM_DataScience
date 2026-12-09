@@ -135,7 +135,11 @@ def export_routes_map_html(
         try:
             import pandas as _pd
             ts_obj = _pd.Timestamp(plan.timestamp_objetivo)
-            day_type = "WEEKEND" if ts_obj.dayofweek >= 5 else "WEEKDAY"
+            day_type = (
+                day_type_effective
+                if day_type_effective in ("WEEKDAY", "WEEKEND")
+                else ("WEEKEND" if ts_obj.dayofweek >= 5 else "WEEKDAY")
+            )
             hour = int(ts_obj.hour)
             raw_ops = json.loads(operators_file.read_text(encoding="utf-8")).get(day_type, {})
             active_shifts = []
@@ -160,11 +164,11 @@ def export_routes_map_html(
     for idx, route in enumerate(plan.routes):
         color = VAN_COLORS[idx % len(VAN_COLORS)]
         dot = VAN_COLOR_DOTS[idx % len(VAN_COLOR_DOTS)]
-        short_default = route.vehicle_id.replace("VAN_", "")
+        short_default = f"{route.vehicle_id.replace('VAN_', '')} · Refuerzo / Sin titular"
         van_title = van_labels.get(route.vehicle_id, short_default)
         layer_name = (
             f"{dot} {van_title} | {len(route.stops)} paradas | "
-            f"Aprox: {route.approach_time_min:.0f}m + Ruta: {route.route_duration_min:.0f}m"
+            f"Traslado: {route.approach_time_min:.0f}m + Ruta: {route.route_duration_min:.0f}m"
         )
         fg = folium.FeatureGroup(name=layer_name, show=True)
 

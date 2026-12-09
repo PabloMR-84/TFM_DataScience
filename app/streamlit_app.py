@@ -22,7 +22,6 @@ from app.admin_portal import render_admin_portal
 from app.login_view import render_login_view
 from app.sidebar import render_operator_sidebar
 from app.views.dispatch_view import render_dispatch_view
-from app.views.fleet_view import render_fleet_view
 from app.views.shifts_view import render_shifts_view
 
 st.set_page_config(
@@ -188,6 +187,16 @@ def _apply_theme_and_layout_css(theme: str) -> None:
             hr {{
                 border-color: {border_color} !important;
             }}
+
+            /* Ocultar barra flotante superior de tablas (descarga, lupa, ampliar) */
+            [data-testid="stElementToolbar"] {{
+                display: none !important;
+            }}
+
+            /* Ocultar icono de ancla/enlace en los encabezados */
+            [data-testid="stHeaderActionElements"] {{
+                display: none !important;
+            }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -285,8 +294,8 @@ def main() -> None:
     active_plan_path = st.session_state.get("active_plan_path")
     active_html_path = st.session_state.get("active_html_path")
 
-    tab_map, tab_fleet, tab_shifts = st.tabs(
-        ["🗺️ Mapa de rutas", "🚐 Flota y hojas de ruta", "📅 Turnos y cuadrante"]
+    tab_map, tab_shifts = st.tabs(
+    ["🗺️ Mapa y mi ruta", "📅 Turnos y cuadrante"]
     )
 
     with tab_map:
@@ -299,9 +308,6 @@ def main() -> None:
             show_downloads=False,
             focus_operator_name=st.session_state.get("auth_user"),
         )
-
-    with tab_fleet:
-        render_fleet_view(plan=active_plan)
 
     with tab_shifts:
         render_shifts_view(current_operator=st.session_state.get("auth_user"))

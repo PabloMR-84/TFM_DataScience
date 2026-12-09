@@ -1,12 +1,14 @@
 """Vista de cuadrante y turnos semanales para los operarios de SmartRebalance ZGZ."""
+
 from __future__ import annotations
 
-from typing import Optional
+from html import escape
+from typing import Any, Optional
 
 import pandas as pd
 import streamlit as st
 
-from app.backend import load_weekly_roster_data
+from app.backend import format_unit_name, load_weekly_roster_data
 
 DAY_ORDER = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 DAY_LABELS = {
@@ -18,27 +20,817 @@ DAY_LABELS = {
     "SAT": "Sáb",
     "SUN": "Dom",
 }
+DAY_FULL_LABELS = {
+    "MON": "Lunes",
+    "TUE": "Martes",
+    "WED": "Miércoles",
+    "THU": "Jueves",
+    "FRI": "Viernes",
+    "SAT": "Sábado",
+    "SUN": "Domingo",
+}
+
+# Definición oficial de franjas continuas de 8 h (alineado con src/routing/shifts.py)
+SHIFT_SPECS: dict[str, dict[str, dict[str, Any]]] = {
+    "WEEKDAY": {
+        "Noche": {"start": 22, "end": 6, "group": "Noche", "order": 0},
+        "Mañana Base": {"start": 6, "end": 14, "group": "Mañana", "order": 1},
+        "Refuerzo Mañana": {"start": 7, "end": 15, "group": "Refuerzo", "order": 2},
+        "Tarde": {"start": 14, "end": 22, "group": "Tarde", "order": 3},
+    },
+    "WEEKEND": {
+        "Noche": {"start": 0, "end": 8, "group": "Noche", "order": 0},
+        "Mañana": {"start": 8, "end": 16, "group": "Mañana", "order": 1},
+        "Refuerzo Ocio": {"start": 13, "end": 21, "group": "Refuerzo", "order": 2},
+        "Tarde-Noche": {"start": 16, "end": 24, "group": "Tarde", "order": 3},
+    },
+}
+
+SHIFT_GROUPS = ["Todos", "Mañana", "Refuerzo", "Tarde", "Noche"]
 
 
-def _find_assigned_van(
-    operator_name: str,
-    day_cfg: dict[str, dict[str, str]],
-) -> str:
-    """Devuelve 'VAN_01 (Turno)' si el operario tiene vehículo asignado en ese bloque."""
-    assignments: list[str] = []
-    for shift_name, van_map in day_cfg.items():
-        if not isinstance(van_map, dict):
+def _format_unit_short(vehicle_id: Optional[str]) -> str:
+    if not vehicle_id:
+        return "Cob."
+    return f"U{vehicle_id.replace('VAN_', '', 1)}" if vehicle_id.startswith("VAN_") else vehicle_id
+
+
+def _format_time_range(start_h: int, end_h: int) -> tuple[str, str]:
+    """Devuelve ('14:00–22:00', '14–22h') normalizando medianoche como 00:00."""
+    end_disp = 0 if end_h == 24 else end_h
+    return f"{start_h:02d}:00–{end_disp:02d}:00", f"{start_h:02d}–{end_disp:02d}h"
+
+
+def _active_hours_set(start_h: int, end_h: int) -> set[int]:
+    """Devuelve las horas [0..23] cubiertas dentro del día natural."""
+    if start_h < end_h:
+        return set(range(start_h, end_h))
+    return set(range(0, end_h)) | set(range(start_h, 24))
+
+
+def _infer_coverage_shift_name(shift_text: str, day_type: str) -> str:
+    """Infiere el turno continuo de 8 h para operarios de cobertura según su etiqueta."""
+    txt = shift_text.lower()
+    if "noche" in txt:
+        return "Noche"
+    if "ref" in txt or "ocio" in txt:
+        return "Refuerzo Mañana" if day_type == "WEEKDAY" else "Refuerzo Ocio"
+    if "tarde" in txt:
+        return "Tarde" if day_type == "WEEKDAY" else "Tarde-Noche"
+    return "Mañana Base" if day_type == "WEEKDAY" else "Mañana"
+
+
+def _build_weekly_schedule(
+    roster: dict[str, dict[str, Any]],
+    weekday_cfg: dict[str, dict[str, str]],
+    weekend_cfg: dict[str, dict[str, str]],
+) -> dict[str, dict[str, Optional[dict[str, Any]]]]:
+    """
+    Construye schedule[operario][day_code] con horario real, turno y unidad asignada.
+    Incluye a los operarios de cobertura asignándoles su franja y la unidad vacante del día.
+    """
+    schedule: dict[str, dict[str, Optional[dict[str, Any]]]] = {
+        name: {d: None for d in DAY_ORDER} for name in roster
+    }
+
+    titular_lookup: dict[str, dict[str, tuple[str, str]]] = {"WEEKDAY": {}, "WEEKEND": {}}
+    for day_type, cfg in (("WEEKDAY", weekday_cfg), ("WEEKEND", weekend_cfg)):
+        for shift_name, van_map in cfg.items():
+            if not isinstance(van_map, dict):
+                continue
+            for vid, op_name in van_map.items():
+                clean_name = str(op_name).strip()
+                if clean_name:
+                    titular_lookup[day_type][clean_name.lower()] = (shift_name, vid)
+
+    for d_code in DAY_ORDER:
+        day_type = "WEEKEND" if d_code in ("SAT", "SUN") else "WEEKDAY"
+        cfg = weekend_cfg if day_type == "WEEKEND" else weekday_cfg
+        specs = SHIFT_SPECS[day_type]
+
+        vacant_by_shift: dict[str, list[str]] = {}
+        for shift_name, van_map in cfg.items():
+            if not isinstance(van_map, dict):
+                continue
+            vacants: list[str] = []
+            for vid, op_name in sorted(van_map.items()):
+                op_info = roster.get(str(op_name).strip(), {})
+                if d_code not in op_info.get("days", []):
+                    vacants.append(vid)
+            vacant_by_shift[shift_name] = vacants
+
+        coverage_pending: list[tuple[str, str]] = []
+        for name in sorted(roster.keys()):
+            info = roster[name]
+            if d_code not in info.get("days", []):
+                continue
+
+            titular_hit = titular_lookup[day_type].get(name.lower())
+            if titular_hit:
+                shift_name, vid = titular_hit
+                spec = specs.get(shift_name, {"start": 6, "end": 14, "group": "Mañana", "order": 1})
+                t_full, t_short = _format_time_range(spec["start"], spec["end"])
+                schedule[name][d_code] = {
+                    "operator": name,
+                    "day": d_code,
+                    "day_type": day_type,
+                    "shift_name": shift_name,
+                    "shift_group": spec["group"],
+                    "order": spec["order"],
+                    "start_hour": spec["start"],
+                    "end_hour": spec["end"],
+                    "time_range": t_full,
+                    "time_short": t_short,
+                    "hours_set": _active_hours_set(spec["start"], spec["end"]),
+                    "unit_id": vid,
+                    "unit_label": format_unit_name(vid),
+                    "unit_short": _format_unit_short(vid),
+                    "is_coverage": False,
+                }
+            else:
+                inferred_shift = _infer_coverage_shift_name(str(info.get("shift", "")), day_type)
+                coverage_pending.append((name, inferred_shift))
+
+        for name, shift_name in coverage_pending:
+            spec = specs.get(shift_name, {"start": 14, "end": 22, "group": "Tarde", "order": 3})
+            t_full, t_short = _format_time_range(spec["start"], spec["end"])
+            vacant_list = vacant_by_shift.get(shift_name, [])
+            covered_vid = vacant_list.pop(0) if vacant_list else None
+            unit_lbl = (
+                f"{format_unit_name(covered_vid)} (Cob.)"
+                if covered_vid
+                else "Guardia / Reserva en base"
+            )
+            unit_sh = f"{_format_unit_short(covered_vid)}*" if covered_vid else "Reserva"
+            schedule[name][d_code] = {
+                "operator": name,
+                "day": d_code,
+                "day_type": day_type,
+                "shift_name": f"{shift_name} (Cobertura)",
+                "shift_group": spec["group"],
+                "order": spec["order"],
+                "start_hour": spec["start"],
+                "end_hour": spec["end"],
+                "time_range": t_full,
+                "time_short": t_short,
+                "hours_set": _active_hours_set(spec["start"], spec["end"]),
+                "unit_id": covered_vid,
+                "unit_label": unit_lbl,
+                "unit_short": unit_sh,
+                "is_coverage": True,
+            }
+
+    return schedule
+
+
+def _render_day_nav_bar(state_key: str, prefix: str) -> str:
+    """Barra de navegación de días con selección fija (para Horario por día)."""
+    if state_key not in st.session_state or st.session_state[state_key] not in DAY_ORDER:
+        st.session_state[state_key] = "MON"
+
+    current_day = st.session_state[state_key]
+    curr_idx = DAY_ORDER.index(current_day)
+
+    def _set_day(target_day: str) -> None:
+        st.session_state[state_key] = target_day
+
+    cols = st.columns([0.55, 0.55, 1, 1, 1, 1, 1, 1, 1])
+    prev_day = DAY_ORDER[(curr_idx - 1) % 7]
+    next_day = DAY_ORDER[(curr_idx + 1) % 7]
+
+    cols[0].button(
+        "◀",
+        key=f"{prefix}_prev",
+        help="Día anterior",
+        use_container_width=True,
+        on_click=_set_day,
+        args=(prev_day,),
+    )
+    cols[1].button(
+        "▶",
+        key=f"{prefix}_next",
+        help="Día siguiente",
+        use_container_width=True,
+        on_click=_set_day,
+        args=(next_day,),
+    )
+    for i, d_code in enumerate(DAY_ORDER, start=2):
+        cols[i].button(
+            DAY_LABELS[d_code],
+            key=f"{prefix}_day_{d_code}",
+            type="primary" if d_code == current_day else "secondary",
+            use_container_width=True,
+            on_click=_set_day,
+            args=(d_code,),
+        )
+    return st.session_state[state_key]
+
+
+def _render_my_card_nav_bar(
+    state_key: str,
+    operator_schedule: dict[str, Optional[dict[str, Any]]],
+    total_hours: int,
+) -> Optional[str]:
+    """
+    Barra de navegación estilo tarjeta: [Resumen general] + [Lun..Dom].
+    Volver a pulsar el día activo o pulsar 'Resumen general' quita el filtro.
+    """
+    if state_key not in st.session_state:
+        st.session_state[state_key] = None
+
+    current_day: Optional[str] = st.session_state[state_key]
+    if current_day not in DAY_ORDER:
+        current_day = None
+        st.session_state[state_key] = None
+
+    def _select_summary() -> None:
+        st.session_state[state_key] = None
+
+    def _toggle_day(target_day: str) -> None:
+        if st.session_state.get(state_key) == target_day:
+            st.session_state[state_key] = None
+        else:
+            st.session_state[state_key] = target_day
+
+    css_rules: list[str] = []
+
+    is_summary_active = current_day is None
+    sum_bg = "rgba(234, 88, 12, 0.16)" if is_summary_active else "rgba(156, 163, 175, 0.10)"
+    sum_fg = "#EA580C" if is_summary_active else "#4B5563"
+    sum_border = "2px solid #EA580C" if is_summary_active else "1px solid rgba(156, 163, 175, 0.35)"
+    css_rules.append(
+        f"""
+        .st-key-my_card_SUMMARY button {{
+            background-color: {sum_bg} !important;
+            color: {sum_fg} !important;
+            border: {sum_border} !important;
+            border-radius: 10px !important;
+            min-height: 76px !important;
+            padding: 0.4rem 0.3rem !important;
+            line-height: 1.3 !important;
+        }}
+        .st-key-my_card_SUMMARY button p {{
+            color: {sum_fg} !important;
+            font-size: 0.80rem !important;
+            margin: 0 !important;
+        }}
+        """
+    )
+
+    for d_code in DAY_ORDER:
+        entry = operator_schedule.get(d_code)
+        is_selected = d_code == current_day
+        if entry:
+            bg = "rgba(234, 88, 12, 0.16)" if is_selected else "rgba(27, 127, 58, 0.14)"
+            fg = "#EA580C" if is_selected else "#1B7F3A"
+            border = f"2px solid {fg}" if is_selected else f"1px solid {fg}44"
+        else:
+            bg = "rgba(234, 88, 12, 0.12)" if is_selected else "rgba(156, 163, 175, 0.10)"
+            fg = "#EA580C" if is_selected else "#6B7280"
+            border = f"2px solid {fg}" if is_selected else "1px solid rgba(156, 163, 175, 0.30)"
+
+        css_rules.append(
+            f"""
+            .st-key-my_card_{d_code} button {{
+                background-color: {bg} !important;
+                color: {fg} !important;
+                border: {border} !important;
+                border-radius: 10px !important;
+                min-height: 76px !important;
+                padding: 0.4rem 0.25rem !important;
+                line-height: 1.3 !important;
+            }}
+            .st-key-my_card_{d_code} button p {{
+                color: {fg} !important;
+                font-size: 0.78rem !important;
+                margin: 0 !important;
+            }}
+            """
+        )
+
+    st.markdown(f"<style>{''.join(css_rules)}</style>", unsafe_allow_html=True)
+
+    cols = st.columns([1.25, 1, 1, 1, 1, 1, 1, 1])
+
+    cols[0].button(
+        f"**Resumen general**  \nSemana  \n{total_hours} h",
+        key="my_card_SUMMARY",
+        use_container_width=True,
+        on_click=_select_summary,
+    )
+
+    for idx, d_code in enumerate(DAY_ORDER, start=1):
+        entry = operator_schedule.get(d_code)
+        if entry:
+            label = f"**{DAY_LABELS[d_code]}**  \n{entry['time_short']}  \n{entry['unit_short']}"
+        else:
+            label = f"**{DAY_LABELS[d_code]}**  \nLibre  \n—"
+
+        cols[idx].button(
+            label,
+            key=f"my_card_{d_code}",
+            use_container_width=True,
+            on_click=_toggle_day,
+            args=(d_code,),
+        )
+
+    return st.session_state[state_key]
+
+
+def _render_unit_24h_bar(
+    unit_id: str,
+    same_unit_entries: list[dict[str, Any]],
+    current_operator: str,
+) -> None:
+    """Mini-barra horizontal de 24 h (00:00–24:00) dedicada a la unidad del operario."""
+    hour_owner: dict[int, dict[str, Any]] = {}
+    for e in same_unit_entries:
+        for h in e["hours_set"]:
+            hour_owner[h] = e
+
+    hour_headers = "".join(
+        f'<th style="text-align:center; padding:5px 1px; font-size:0.70rem; '
+        f'border-bottom:1px solid rgba(156,163,175,0.35);">{h:02d}</th>'
+        for h in range(24)
+    )
+
+    hour_cells: list[str] = []
+    for h in range(24):
+        owner = hour_owner.get(h)
+        if owner:
+            is_me = owner["operator"] == current_operator
+            bg = "#EA580C" if is_me else "#1B7F3A"
+            tip = escape(f"{owner['operator']} ({owner['time_range']}) · {h:02d}:00–{(h+1)%24:02d}:00")
+            hour_cells.append(
+                f'<td title="{tip}" style="padding:2px 1px;">'
+                f'<div style="height:24px; border-radius:4px; background:{bg};"></div>'
+                f"</td>"
+            )
+        else:
+            tip = f"Base / Reserva · {h:02d}:00–{(h+1)%24:02d}:00"
+            hour_cells.append(
+                f'<td title="{tip}" style="padding:2px 1px;">'
+                '<div style="height:24px; border-radius:4px; background:rgba(156,163,175,0.22);"></div>'
+                "</td>"
+            )
+
+    legend_items: list[str] = []
+    for e in same_unit_entries:
+        is_me = e["operator"] == current_operator
+        dot_color = "#EA580C" if is_me else "#1B7F3A"
+        name_txt = f"<b>{escape(e['operator'])} (Tú)</b>" if is_me else escape(e["operator"])
+        legend_items.append(
+            f'<span><span style="display:inline-block; width:10px; height:10px; border-radius:3px; '
+            f'background:{dot_color}; vertical-align:middle; margin-right:5px;"></span>'
+            f'{name_txt} ({escape(e["time_short"])})</span>'
+        )
+    if len(hour_owner) < 24:
+        legend_items.append(
+            '<span><span style="display:inline-block; width:10px; height:10px; border-radius:3px; '
+            'background:rgba(156,163,175,0.35); vertical-align:middle; margin-right:5px;"></span>'
+            "Base / Reserva</span>"
+        )
+
+    html = f"""
+    <div style="margin-top:0.4rem; margin-bottom:0.9rem; padding:0.75rem 0.9rem;
+                border:1px solid rgba(156,163,175,0.3); border-radius:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;
+                    flex-wrap:wrap; gap:10px; margin-bottom:0.45rem;">
+            <span style="font-weight:700; font-size:0.86rem;">
+                Cronograma 24 h · {escape(format_unit_name(unit_id))}
+            </span>
+            <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.79rem;">
+                {"".join(legend_items)}
+            </div>
+        </div>
+        <div style="overflow-x:auto;">
+            <table style="width:100%; border-collapse:collapse; table-layout:fixed;">
+                <thead><tr>{hour_headers}</tr></thead>
+                <tbody><tr>{"".join(hour_cells)}</tr></tbody>
+            </table>
+        </div>
+    </div>
+    """
+    st.markdown(html, unsafe_allow_html=True)
+
+
+def _render_daily_timeline_grid(
+    schedule: dict[str, dict[str, Optional[dict[str, Any]]]],
+    day_code: str,
+    current_operator: Optional[str],
+    shift_filter: str = "Todos",
+    search_text: str = "",
+) -> None:
+    """Renderiza la matriz horaria 00:00–24:00 (verde compañeros, naranja sesión activa)."""
+    entries: list[dict[str, Any]] = []
+    for name, days_map in schedule.items():
+        entry = days_map.get(day_code)
+        if not entry:
             continue
-        for vid, name in van_map.items():
-            if str(name).strip().lower() == operator_name.strip().lower():
-                assignments.append(f"{vid} ({shift_name})")
-    return ", ".join(assignments) if assignments else "—"
+        if shift_filter != "Todos" and entry["shift_group"] != shift_filter:
+            continue
+        if search_text:
+            haystack = f"{name} {entry['unit_label']} {entry['shift_name']}".lower()
+            if search_text not in haystack:
+                continue
+        entries.append(entry)
+
+    if not entries:
+        st.info("No hay operarios en servicio para los filtros seleccionados en este día.")
+        return
+
+    entries.sort(key=lambda e: (e["order"], e["start_hour"], e["operator"]))
+
+    hour_headers = "".join(
+        f'<th style="text-align:center; padding:6px 2px; font-size:0.72rem; '
+        f'border-bottom:1px solid rgba(156,163,175,0.35); min-width:28px;">{h:02d}</th>'
+        for h in range(24)
+    )
+
+    body_rows: list[str] = []
+    hourly_totals = [0] * 24
+
+    for entry in entries:
+        is_me = bool(current_operator and entry["operator"] == current_operator)
+        cell_color = "#EA580C" if is_me else "#1B7F3A"
+        row_bg = "rgba(234, 88, 12, 0.08)" if is_me else "transparent"
+        name_display = f"⭐ {escape(entry['operator'])}" if is_me else escape(entry["operator"])
+        unit_badge = escape(entry["unit_label"])
+        time_lbl = escape(entry["time_short"])
+        tooltip_base = escape(f"{entry['operator']} · {entry['unit_label']} · {entry['time_range']}")
+
+        hour_cells: list[str] = []
+        for h in range(24):
+            active = h in entry["hours_set"]
+            if active:
+                if entry["unit_id"] is not None:
+                    hourly_totals[h] += 1
+                hour_cells.append(
+                    f'<td title="{tooltip_base} ({h:02d}:00–{(h+1)%24:02d}:00)" '
+                    f'style="padding:2px 1px; border-bottom:1px solid rgba(156,163,175,0.2); '
+                    f'border-left:1px solid rgba(156,163,175,0.12);">'
+                    f'<div style="height:22px; border-radius:4px; background:{cell_color};"></div>'
+                    f"</td>"
+                )
+            else:
+                hour_cells.append(
+                    '<td style="padding:2px 1px; border-bottom:1px solid rgba(156,163,175,0.2); '
+                    'border-left:1px solid rgba(156,163,175,0.10);"></td>'
+                )
+
+        body_rows.append(
+            f'<tr style="background:{row_bg};">'
+            f'<td style="padding:5px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; '
+            f'font-size:0.80rem; font-weight:{"700" if is_me else "500"}; '
+            f'border-bottom:1px solid rgba(156,163,175,0.2);">'
+            f'{name_display}'
+            f'<div style="font-size:0.70rem; opacity:0.78; font-weight:400;">'
+            f'{unit_badge} · {time_lbl}</div>'
+            f"</td>"
+            f'{"".join(hour_cells)}'
+            f"</tr>"
+        )
+
+    total_cells = "".join(
+        f'<td style="text-align:center; padding:6px 2px; font-size:0.75rem; font-weight:700; '
+        f'border-top:2px solid rgba(156,163,175,0.45);">{cnt}</td>'
+        for cnt in hourly_totals
+    )
+    footer_row = (
+        '<tr>'
+        '<td style="padding:5px 6px; font-size:0.75rem; font-weight:700; '
+        'border-top:2px solid rgba(156,163,175,0.45);">Activos / hora</td>'
+        f"{total_cells}"
+        "</tr>"
+    )
+
+    legend_html = (
+        '<div style="display:flex; gap:18px; align-items:center; flex-wrap:wrap; '
+        'margin-bottom:8px; font-size:0.82rem;">'
+        '<span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; '
+        'background:#1B7F3A; vertical-align:middle; margin-right:6px;"></span>Turno compañeros</span>'
+        '<span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; '
+        'background:#EA580C; vertical-align:middle; margin-right:6px;"></span>Tu turno (sesión activa)</span>'
+        '<span style="opacity:0.75;">Eje horizontal: 00:00 a 24:00 (cada columna equivale a 1 hora)</span>'
+        "</div>"
+    )
+
+    table_html = f"""
+    {legend_html}
+    <div style="overflow-x:auto; border:1px solid rgba(156,163,175,0.3); border-radius:10px; padding:6px;">
+        <table style="width:100%; border-collapse:collapse; table-layout:fixed;">
+            <thead>
+                <tr>
+                    <th style="text-align:left; padding:5px 6px; font-size:0.76rem;
+                        border-bottom:1px solid rgba(156,163,175,0.35); width:145px;">
+                        Operario · Unidad
+                    </th>
+                    {hour_headers}
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(body_rows)}
+            </tbody>
+            <tfoot>
+                {footer_row}
+            </tfoot>
+        </table>
+    </div>
+    """
+    st.markdown(table_html, unsafe_allow_html=True)
+
+
+def _render_my_roster_mode(
+    current_operator: Optional[str],
+    roster: dict[str, dict[str, Any]],
+    schedule: dict[str, dict[str, Optional[dict[str, Any]]]],
+) -> None:
+    """Modo personal: tarjetas clicables [Resumen general + Lun..Dom] + detalle operativo."""
+    if not current_operator or current_operator not in roster:
+        st.info("Inicia sesión como operario para consultar tu cuadrante personal.")
+        return
+
+    my_hours = int(roster[current_operator].get("hours", 40))
+    st.markdown(
+        f'<h3 style="margin-top:0.15rem; margin-bottom:0.55rem;">👤 Mi cuadrante · {escape(current_operator)}</h3>',
+        unsafe_allow_html=True,
+    )
+
+    selected_day = _render_my_card_nav_bar(
+        state_key="shifts_my_day",
+        operator_schedule=schedule[current_operator],
+        total_hours=my_hours,
+    )
+
+    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
+    # Vista 1: Resumen general semanal
+    if selected_day is None:
+        active_days = sum(1 for d in DAY_ORDER if schedule[current_operator].get(d) is not None)
+        off_days = 7 - active_days
+
+        st.markdown("#### Resumen general semanal")
+        st.caption(
+            f"**Jornada semanal:** {my_hours} h ({active_days} días de servicio · {off_days} días libres). "
+            "Pulsa sobre cualquier día arriba para ver relevos, cronograma de tu unidad y compañeros."
+        )
+
+        week_rows: list[dict[str, str]] = []
+        for d_code in DAY_ORDER:
+            entry = schedule[current_operator].get(d_code)
+            if entry:
+                week_rows.append(
+                    {
+                        "Día": DAY_FULL_LABELS[d_code],
+                        "Estado": "En servicio",
+                        "Turno": entry["shift_name"],
+                        "Horario": entry["time_range"],
+                        "Unidad asignada": entry["unit_label"],
+                        "Horas": "8 h",
+                    }
+                )
+            else:
+                week_rows.append(
+                    {
+                        "Día": DAY_FULL_LABELS[d_code],
+                        "Estado": "Descanso",
+                        "Turno": "Libre",
+                        "Horario": "—",
+                        "Unidad asignada": "—",
+                        "Horas": "0 h",
+                    }
+                )
+
+        st.dataframe(pd.DataFrame(week_rows), use_container_width=True, hide_index=True)
+        return
+
+    # Vista 2: Detalle del día seleccionado (relevos + cobertura + cronograma 24h)
+    st.markdown(f"#### Detalle del {DAY_FULL_LABELS[selected_day]}")
+    day_entry = schedule[current_operator].get(selected_day)
+    if not day_entry:
+        st.info(f"El {DAY_FULL_LABELS[selected_day].lower()} tienes **descanso semanal**.")
+        return
+
+    same_unit_entries: list[dict[str, Any]] = []
+    if day_entry["unit_id"]:
+        same_unit_entries = [
+            e
+            for dmap in schedule.values()
+            if (e := dmap.get(selected_day)) and e["unit_id"] == day_entry["unit_id"]
+        ]
+        same_unit_entries.sort(key=lambda e: e["order"])
+
+    prev_op = next(
+        (
+            e
+            for e in same_unit_entries
+            if e["operator"] != current_operator
+            and (e["end_hour"] % 24) == (day_entry["start_hour"] % 24)
+        ),
+        None,
+    )
+    next_op = next(
+        (
+            e
+            for e in same_unit_entries
+            if e["operator"] != current_operator
+            and (e["start_hour"] % 24) == (day_entry["end_hour"] % 24)
+        ),
+        None,
+    )
+
+    active_counts_in_shift = [
+        sum(
+            1
+            for dmap in schedule.values()
+            if (e := dmap.get(selected_day))
+            and e["unit_id"] is not None
+            and h in e["hours_set"]
+        )
+        for h in sorted(day_entry["hours_set"])
+    ]
+    min_cov = min(active_counts_in_shift) if active_counts_in_shift else 0
+    max_cov = max(active_counts_in_shift) if active_counts_in_shift else 0
+    cov_value = f"{min_cov} unidades" if min_cov == max_cov else f"{min_cov} → {max_cov} unidades"
+    cov_sub = (
+        "Cobertura estable todo el turno"
+        if min_cov == max_cov
+        else f"Pico de {max_cov} unidades con refuerzo"
+    )
+
+    start_hh = f"{day_entry['start_hour'] % 24:02d}:00"
+    end_hh = f"{day_entry['end_hour'] % 24:02d}:00"
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric(
+        "Te entrega la unidad",
+        prev_op["operator"] if prev_op else "Base Cogullada",
+        f"Relevo a las {start_hh}" if prev_op else f"Salida de base ({start_hh})",
+        delta_color="off",
+    )
+    c2.metric(
+        "Te releva al salir",
+        next_op["operator"] if next_op else "Base Cogullada",
+        f"Relevo a las {end_hh}" if next_op else f"Fin de turno ({end_hh})",
+        delta_color="off",
+    )
+    c3.metric(
+        "Cobertura en tu franja",
+        cov_value,
+        cov_sub,
+        delta_color="off",
+    )
+
+    if day_entry["unit_id"] and same_unit_entries:
+        _render_unit_24h_bar(
+            unit_id=day_entry["unit_id"],
+            same_unit_entries=same_unit_entries,
+            current_operator=current_operator,
+        )
+
+    colleagues = [
+        {
+            "Operario": e["operator"],
+            "Unidad": e["unit_label"],
+            "Horario": e["time_range"],
+            "Turno": e["shift_name"],
+        }
+        for name, dmap in sorted(schedule.items())
+        if name != current_operator
+        and (e := dmap.get(selected_day))
+        and e["shift_group"] == day_entry["shift_group"]
+    ]
+    if colleagues:
+        st.markdown("**Compañeros en tu misma franja:**")
+        st.dataframe(pd.DataFrame(colleagues), use_container_width=True, hide_index=True)
+
+
+@st.dialog("📋 Cuadrante semanal · Toda la plantilla", width="large")
+def _show_expanded_summary_dialog(df_summary: pd.DataFrame) -> None:
+    st.markdown(
+        """
+        <style>
+            div[data-testid="stDialog"] div[role="dialog"] {
+                width: 92vw !important;
+                max-width: 92vw !important;
+                min-height: 86vh !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    def _highlight_active_operator(row: pd.Series) -> list[str]:
+        is_me = str(row.get("Operario", "")).startswith("⭐ ")
+        style = (
+            "background-color: rgba(234, 88, 12, 0.12); font-weight: 700;"
+            if is_me
+            else ""
+        )
+        return [style] * len(row)
+
+    # Altura ajustada para que quepan las 18 filas sin scroll vertical
+    table_height = min(700, 38 + len(df_summary) * 35)
+    st.dataframe(
+        df_summary.style.apply(_highlight_active_operator, axis=1),
+        use_container_width=True,
+        hide_index=True,
+        height=table_height,
+    )
+
+
+def _render_all_staff_mode(
+    current_operator: Optional[str],
+    roster: dict[str, dict[str, Any]],
+    schedule: dict[str, dict[str, Optional[dict[str, Any]]]],
+    submode: str,
+) -> None:
+    """Modo plantilla completa controlado desde el selector compacto de la barra superior."""
+    f1, f2 = st.columns([1.1, 2.0])
+    shift_filter = f1.selectbox(
+        "Filtrar por franja",
+        options=SHIFT_GROUPS,
+        key="shifts_filter_group",
+    )
+    search_text = f2.text_input(
+        "Buscar operario, unidad o turno",
+        placeholder="Ej. Elena, Unidad 02, Noche, Cobertura…",
+        key="shifts_search_text",
+    ).strip().lower()
+
+    if submode == "summary":
+        rows: list[dict[str, str | int]] = []
+        for name in sorted(roster.keys()):
+            info = roster[name]
+            shift_label = str(info.get("shift", ""))
+            days_map = schedule[name]
+
+            if shift_filter != "Todos":
+                groups_worked = {e["shift_group"] for e in days_map.values() if e}
+                if shift_filter not in groups_worked:
+                    continue
+
+            if search_text:
+                units_txt = " ".join(e["unit_label"] for e in days_map.values() if e)
+                if search_text not in f"{name} {shift_label} {units_txt}".lower():
+                    continue
+
+            row: dict[str, str | int] = {
+                "Operario": f"⭐ {name} (Tú)" if current_operator and name == current_operator else name,
+                "Turno habitual": shift_label,
+            }
+            for d_code in DAY_ORDER:
+                entry = days_map.get(d_code)
+                row[DAY_LABELS[d_code]] = (
+                    f"{entry['time_short']} · {entry['unit_short']}" if entry else "Libre"
+                )
+            row["Horas"] = int(info.get("hours", 40))
+            rows.append(row)
+
+        if not rows:
+            st.info("Ningún operario coincide con los filtros seleccionados.")
+        else:
+            df_summary = pd.DataFrame(rows)
+            cap_col, exp_col = st.columns([4.5, 1.0])
+            cap_col.caption(
+                "Leyenda de unidades: `U01`–`U06` = Unidad titular · `U01*` / `Cob.` = Cobertura."
+            )
+            if exp_col.button(
+                "⛶ Ampliar tabla",
+                key="btn_expand_summary_table",
+                use_container_width=True,
+            ):
+                _show_expanded_summary_dialog(df_summary)
+            def _highlight_active_operator(row: pd.Series) -> list[str]:
+                is_me = str(row.get("Operario", "")).startswith("⭐ ")
+                style = (
+                    "background-color: rgba(234, 88, 12, 0.12); font-weight: 700;"
+                    if is_me
+                    else ""
+                )
+                return [style] * len(row)
+
+            st.dataframe(
+                df_summary.style.apply(_highlight_active_operator, axis=1),
+                use_container_width=True,
+                hide_index=True,
+            )
+    else:
+        selected_day = _render_day_nav_bar("shifts_all_day", prefix="all_nav")
+        st.markdown(f"#### Cuadrante horario · {DAY_FULL_LABELS[selected_day]}")
+        _render_daily_timeline_grid(
+            schedule=schedule,
+            day_code=selected_day,
+            current_operator=current_operator,
+            shift_filter=shift_filter,
+            search_text=search_text,
+        )
 
 
 def render_shifts_view(current_operator: Optional[str] = None) -> None:
-    """Renderiza el cuadrante semanal del operario autenticado y de toda la plantilla."""
+    """Renderiza la vista de turnos con barra única superior (izquierda: modo, derecha: sub-vista)."""
     data = load_weekly_roster_data()
-    roster: dict[str, dict] = data.get("WEEKLY_ROSTER_40H", {})
+    roster: dict[str, dict[str, Any]] = data.get("WEEKLY_ROSTER_40H", {})
     weekday_cfg: dict[str, dict[str, str]] = data.get("WEEKDAY", {})
     weekend_cfg: dict[str, dict[str, str]] = data.get("WEEKEND", {})
 
@@ -46,80 +838,69 @@ def render_shifts_view(current_operator: Optional[str] = None) -> None:
         st.warning("No hay datos de cuadrante disponibles en `data/fleet/fleet_operators.json`.")
         return
 
-    # 1. Tarjeta destacada con el turno del operario conectado
-    if current_operator and current_operator in roster:
-        my_info = roster[current_operator]
-        my_days = my_info.get("days", [])
-        my_shift = my_info.get("shift", "Sin especificar")
-        my_hours = my_info.get("hours", 40)
-        van_lv = _find_assigned_van(current_operator, weekday_cfg)
-        van_fs = _find_assigned_van(current_operator, weekend_cfg)
+    schedule = _build_weekly_schedule(roster, weekday_cfg, weekend_cfg)
 
-        st.markdown(f"### 👤 Mi cuadrante semanal · {current_operator}")
-        c1, c2, c3, c4 = st.columns([1.6, 1.2, 1.2, 0.8])
-        c1.metric("Franja asignada", my_shift)
-        c2.metric("Furgoneta L–V", van_lv)
-        c3.metric("Furgoneta S–D", van_fs)
-        c4.metric("Jornada", f"{my_hours} h")
+    if "shifts_main_mode" not in st.session_state:
+        st.session_state["shifts_main_mode"] = (
+            "mine" if (current_operator and current_operator in roster) else "all"
+        )
+    if "shifts_all_submode" not in st.session_state:
+        st.session_state["shifts_all_submode"] = "summary"
 
-        # Tira visual de los 7 días de la semana (Trabaja vs. Libre)
-        day_cols = st.columns(7)
-        for idx, d_code in enumerate(DAY_ORDER):
-            works = d_code in my_days
-            bg = "rgba(27, 127, 58, 0.14)" if works else "rgba(156, 163, 175, 0.14)"
-            fg = "#1B7F3A" if works else "#6B7280"
-            status_txt = "Turno 8h" if works else "Libre"
-            day_cols[idx].markdown(
-                f"""
-                <div style="text-align:center; padding:0.45rem 0.25rem; border-radius:8px; background:{bg}; border:1px solid {fg}33;">
-                    <div style="font-weight:700; font-size:0.85rem; color:{fg};">{DAY_LABELS[d_code]}</div>
-                    <div style="font-size:0.78rem; margin-top:0.15rem; color:{fg};">{status_txt}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        st.divider()
+    def _set_main_mode(mode: str) -> None:
+        st.session_state["shifts_main_mode"] = mode
 
-    # 2. Cuadrante completo de la plantilla (compañeros)
-    st.markdown("### 📋 Cuadrante semanal de la plantilla")
+    # Respiro superior para despegar la barra de la línea de pestañas
+    st.markdown("<div style='height:0.85rem;'></div>", unsafe_allow_html=True)
 
-    f1, f2 = st.columns([1.2, 2.0])
-    selected_day = f1.selectbox(
-        "Filtrar por día",
-        options=["ALL"] + DAY_ORDER,
-        format_func=lambda d: "Toda la semana" if d == "ALL" else f"{DAY_LABELS[d]} ({d})",
-        key="shifts_filter_day",
+    # Barra única: izquierda (Mi cuadrante | Toda la plantilla), derecha (sub-vista en Toda la plantilla)
+    m1, m2, spacer, right_col = st.columns([1.15, 1.15, 0.25, 2.45])
+    m1.button(
+        "👤 Mi cuadrante",
+        key="btn_main_mine",
+        type="primary" if st.session_state["shifts_main_mode"] == "mine" else "secondary",
+        use_container_width=True,
+        on_click=_set_main_mode,
+        args=("mine",),
     )
-    search_name = f2.text_input(
-        "Buscar compañero o turno",
-        placeholder="Ej. Elena, Noche, Tarde, Mañana…",
-        key="shifts_search_text",
-    ).strip().lower()
+    m2.button(
+        "📋 Toda la plantilla",
+        key="btn_main_all",
+        type="primary" if st.session_state["shifts_main_mode"] == "all" else "secondary",
+        use_container_width=True,
+        on_click=_set_main_mode,
+        args=("all",),
+    )
 
-    rows = []
-    for name in sorted(roster.keys()):
-        info = roster[name]
-        days_list = info.get("days", [])
-        shift_label = str(info.get("shift", ""))
+    if st.session_state["shifts_main_mode"] == "all":
+        with right_col:
+            sub_options = {
+                "summary": "📊 Resumen semanal",
+                "daily": "🕒 Horario por día",
+            }
+            selected_sub = st.segmented_control(
+                "Vista de plantilla",
+                options=list(sub_options.keys()),
+                format_func=lambda k: sub_options[k],
+                default=st.session_state["shifts_all_submode"],
+                label_visibility="collapsed",
+                key="shifts_submode_seg",
+            )
+            if selected_sub in sub_options:
+                st.session_state["shifts_all_submode"] = selected_sub
 
-        if selected_day != "ALL" and selected_day not in days_list:
-            continue
-        if search_name and search_name not in name.lower() and search_name not in shift_label.lower():
-            continue
+    st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
 
-        row: dict[str, str | int] = {
-            "Operario": f"⭐ {name} (Tú)" if current_operator and name == current_operator else name,
-            "Turno": shift_label,
-            "L–V": _find_assigned_van(name, weekday_cfg),
-            "S–D": _find_assigned_van(name, weekend_cfg),
-        }
-        for d_code in DAY_ORDER:
-            row[DAY_LABELS[d_code]] = "✅ 8h" if d_code in days_list else "—"
-        row["Horas"] = int(info.get("hours", 40))
-        rows.append(row)
-
-    if not rows:
-        st.info("Ningún operario coincide con los filtros seleccionados.")
+    if st.session_state["shifts_main_mode"] == "mine":
+        _render_my_roster_mode(
+            current_operator=current_operator,
+            roster=roster,
+            schedule=schedule,
+        )
     else:
-        df_roster = pd.DataFrame(rows)
-        st.dataframe(df_roster, use_container_width=True, hide_index=True)
+        _render_all_staff_mode(
+            current_operator=current_operator,
+            roster=roster,
+            schedule=schedule,
+            submode=st.session_state["shifts_all_submode"],
+        )

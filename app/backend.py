@@ -181,6 +181,17 @@ def load_model_metadata(metadata_path: Path = MODEL_METADATA_PATH) -> Optional[d
         return None
 
 
+def format_unit_name(vehicle_id: str) -> str:
+    """Convierte 'VAN_01' -> 'Unidad 01' (o 'VAN_01 · Nombre' -> 'Unidad 01 · Nombre')."""
+    if not vehicle_id:
+        return ""
+    if " · " in vehicle_id:
+        vid, rest = vehicle_id.split(" · ", 1)
+        return f"{format_unit_name(vid)} · {rest}"
+    if vehicle_id.startswith("VAN_"):
+        return f"Unidad {vehicle_id.replace('VAN_', '', 1)}"
+    return vehicle_id
+
 def resolve_van_operators(
     day_type: str,
     hour: int,
@@ -231,17 +242,68 @@ def resolve_van_operators(
     return default_labels
 
 
+def _resolve_effective_day_type(
+    ts: pd.Timestamp,
+    active_vans_count: Optional[int] = None,
+) -> tuple[str, bool]:
+    """Devuelve (day_type_effective, is_holiday) respetando festivos de dim_calendar."""
+    target_date = ts.date()
+    cal_path = ROOT_DIR / "data" / "gold" / "dim_calendar.parquet"
+
+    if cal_path.exists():
+        try:
+            df_cal = pd.read_parquet(cal_path)
+            date_col = next(
+                (c for c in ("date_key", "date") if c in df_cal.columns),
+                None,
+            )
+            if date_col is not None:
+                cal_dates = pd.to_datetime(df_cal[date_col]).dt.date
+                match = df_cal.loc[cal_dates == target_date]
+                if not match.empty:
+                    row = match.iloc[0]
+                    is_hol = bool(row.get("is_holiday", False))
+                    d_eff = str(row.get("day_type_effective", "")).upper()
+                    if d_eff in ("WEEKDAY", "WEEKEND"):
+                        return d_eff, is_hol
+                    return ("WEEKEND" if (is_hol or ts.dayofweek >= 5) else "WEEKDAY"), is_hol
+        except Exception:
+            pass
+
+    # Respaldo 1: inferir desde el calendario base
+    day_type = "WEEKEND" if ts.dayofweek >= 5 else "WEEKDAY"
+    is_holiday = False
+
+    # Respaldo 2: si es L-V pero el plan coincide con la dotación de festivo/WEEKEND
+    if day_type == "WEEKDAY" and active_vans_count is not None:
+        wd_vans = resolve_shift_fleet_plan(ts=ts, day_type_effective="WEEKDAY", max_fleet=NUM_VEHICLES)["active_vans"]
+        we_vans = resolve_shift_fleet_plan(ts=ts, day_type_effective="WEEKEND", max_fleet=NUM_VEHICLES)["active_vans"]
+        if active_vans_count != wd_vans and active_vans_count == we_vans:
+            day_type = "WEEKEND"
+            is_holiday = True
+
+    return day_type, is_holiday
+
+
 def get_shift_overview(plan: RoutePlan) -> dict[str, Any]:
     """Calcula el resumen del turno continuo de 8 h y separa flota activa vs. en reserva."""
     ts = pd.Timestamp(plan.timestamp_objetivo)
-    shift_plan = resolve_shift_fleet_plan(ts=ts, max_fleet=NUM_VEHICLES)
-
     active_ids = {r.vehicle_id for r in plan.routes}
+
+    day_type_eff, is_holiday = _resolve_effective_day_type(
+        ts=ts,
+        active_vans_count=len(active_ids) if active_ids else None,
+    )
+    shift_plan = resolve_shift_fleet_plan(
+        ts=ts,
+        day_type_effective=day_type_eff,
+        max_fleet=NUM_VEHICLES,
+    )
+
     active_fleet, standby_fleet = split_fleet_by_shift(
         fleet_state=plan.final_fleet_state,
         active_vans=len(active_ids) if active_ids else shift_plan["active_vans"],
     )
-    # Asegurar coherencia exacta entre los vehículos planificados y los standby
     standby_ids = [
         v.vehicle_id for v in standby_fleet if v.vehicle_id not in active_ids
     ]
@@ -256,6 +318,7 @@ def get_shift_overview(plan: RoutePlan) -> dict[str, Any]:
 
     return {
         "day_type": shift_plan["day_type"],
+        "is_holiday": is_holiday,
         "hour": shift_plan["hour"],
         "active_vans_scheduled": shift_plan["active_vans"],
         "standby_vans_scheduled": shift_plan["standby_vans"],

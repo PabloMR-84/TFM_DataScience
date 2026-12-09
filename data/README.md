@@ -1,6 +1,6 @@
 # 📂 Arquitectura y Gestión de Datos (`data/`)
 
-Este directorio almacena todas las capas de datos del proyecto **SmartRebalance ZGZ**, organizadas siguiendo una **Arquitectura Medallón** (`raw` $\rightarrow$ `silver` $\rightarrow$ `gold`), junto con las salidas de inferencia (`predictions/`), los planes y mapas de rutas (`routes/`, `routes_test/`), los *snapshots* locales de entrenamiento (`snapshots_train/`) y la instantánea congelada para experimentación (`gold_snapshot_ml_20261122/`).
+Este directorio almacena todas las capas de datos del proyecto **SmartRebalance ZGZ**, organizadas siguiendo una **Arquitectura Medallón** (`raw` $\rightarrow$ `silver` $\rightarrow$ `gold`), junto con la configuración de plantilla (`fleet/`), las salidas de inferencia (`predictions/`), los planes y mapas de rutas (`routes/`, `routes_test/`), los *snapshots* locales de entrenamiento (`snapshots_train/`) y la instantánea congelada para experimentación (`gold_snapshot_ml_20261122/`).
 
 > **Nota sobre credenciales:** El procedimiento para obtener y configurar la variable de entorno `BIZI_API_KEY` se encuentra detallado en el [`README.md` principal](../README.md). No obstante, el pipeline ETL permite ejecutarse en **modo 100 % offline** reutilizando los ficheros cacheados en `data/raw/`.
 
@@ -33,10 +33,12 @@ data/
 ├── raw/                        # Capa Bronze: caché de APIs, grafo OSMnx y capturas históricas
 │   ├── historical/             # [Versionado en Git] Capturas automáticas cada 10 min (Parquet diario)
 │   └── zaragoza_drive.graphml  # Grafo viario de Zaragoza cacheado localmente (ignorado en Git)
+├── fleet/                      # [Versionado en Git] Configuración de plantilla y turnos (40 h)
+│   └── fleet_operators.json    # Conductores titulares/cobertura, cuadrante semanal y PINs de acceso
 ├── silver/                     # Capa Silver: datos limpios, tipados y nodos viarios (regenerable)
 ├── gold/                       # Capa Gold: modelo en estrella, matriz OD y df_gold (regenerable)
 ├── predictions/                # Inferencia batch generada por scripts/predict_model.py (regenerable)
-├── routes/                     # Planes de ruta JSON, mapas HTML y fleet_state.json de producción (ignorado)
+├── routes/                     # Planes/mapas en subcarpetas YYYY-MM-DD/ y fleet_state.json (ignorado)
 ├── routes_test/                # Carpeta aislada para simulaciones y pruebas de run_dispatch.py (ignorado)
 ├── snapshots_train/            # Copias locales de data/gold/ por <run_id> de entrenamiento (ignorado)
 ├── gold_snapshot_ml_20261122/  # Instantánea congelada exclusiva para reproducibilidad en notebooks/
@@ -53,6 +55,9 @@ Almacena las respuestas originales de la API sin alterar su estructura ni imputa
   * Contiene la serie temporal real de estado de las 276 estaciones capturada con una frecuencia de **10 minutos** ($144\text{ capturas/día}$ por estación).
   * Se alimenta de forma desatendida mediante un flujo de **GitHub Actions** (`extract.py`) que consolida las lecturas en archivos diarios en formato columnar **Apache Parquet** (`bizi_YYYYMMDD.parquet`) mediante escritura atómica.
   * A diferencia del resto de ficheros de datos, **esta subcarpeta sí está versionada en Git** para garantizar un histórico continuo, compartido e incremental en el repositorio.
+
+### Plantilla y Turnos de Flota (`data/fleet/`)
+* **`fleet_operators.json` (Versionado en Git):** Define la plantilla de 18 operarios (titulares y cobertura/correturnos), su asignación a las 6 unidades (`VAN_01`–`VAN_06`) por turno continuo de 8 horas (`WEEKDAY` y `WEEKEND`), el cuadrante semanal de 40 horas (`WEEKLY_ROSTER_40H`) y las claves de acceso de demostración (`OPERATOR_PINS`) consumidas por el panel de Streamlit y los mapas Folium.
 
 ### Capa Silver (`data/silver/`)
 Generada automáticamente por el módulo `src/etl/cleaning.py`. Aplica reglas deterministas de saneamiento sobre la capa Raw:
@@ -76,9 +81,9 @@ Generada de forma desacoplada por `scripts/predict_model.py` (o automáticamente
 
 ### Rutas Operativas y Estado de Flota (`data/routes/` y `data/routes_test/`)
 Generadas por `scripts/plan_routes.py` y `scripts/run_dispatch.py` (excluidas de Git mediante `data/routes*/` en `.gitignore`):
-* **`route_<YYYYMMDD_HHMM>_<id>.json`:** Contrato completo `RoutePlan` con KPIs, $\tau_{\text{mode}}$, turno continuo de 8 horas y secuencia de paradas por furgoneta.
-* **`route_<YYYYMMDD_HHMM>_<id>.html`:** Mapa interactivo **Folium** calle a calle con capas gratuitas sin API key (**Mapa Claro Esri** y **Callejero IGN España**).
-* **`fleet_state.json`:** Foto viva con la última estación, coordenadas y carga remanente de las 6 furgonetas (activas + reserva/taller) para encadenar ciclos consecutivos.
+* **`YYYY-MM-DD/route_<YYYYMMDD_HHMM>_<id>.json`:** Contrato completo `RoutePlan` archivado en subcarpeta diaria con KPIs, $\tau_{\text{mode}}$, turno continuo de 8 horas y secuencia de paradas por furgoneta.
+* **`YYYY-MM-DD/route_<YYYYMMDD_HHMM>_<id>.html`:** Mapa interactivo **Folium** calle a calle con capas gratuitas sin API key (**Mapa Claro Esri** y **Callejero IGN España**).
+* **`fleet_state.json`:** Foto viva en raíz con la última estación, coordenadas y carga remanente de las 6 furgonetas (activas + reserva/taller) para encadenar ciclos consecutivos.
 * **`data/routes_test/`:** Espacio aislado para pruebas y simulaciones locales (incluyendo su propio `fleet_history.jsonl` para no ensuciar `logs/fleet_history.jsonl`).
 
 ### Snapshots de Entrenamiento (`data/snapshots_train/`)

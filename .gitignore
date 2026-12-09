@@ -1,50 +1,65 @@
 # ==============================================================================
-# 1. ENTORNO VIRTUAL, SECRETOS Y CACHÉ DE PYTHON / JUPYTER / STREAMLIT
+# 1. SECRETOS, ENTORNOS VIRTUALES Y CACHÉS DE DESARROLLO (PYTHON / JUPYTER / STREAMLIT)
 # ==============================================================================
+# Credenciales locales (API keys y contraseñas; NUNCA versionar)
 .env
 .streamlit/secrets.toml
+
+# Entornos virtuales y compilados de Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+# Cachés de notebooks, linters, tests y librerías
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 cache/
 
 # ==============================================================================
-# 2. DATOS Y ARCHIVOS PARQUET (EXCEPTO HISTÓRICO Y SNAPSHOTS CONGELADOS)
+# 2. DATOS Y CAPAS MEDALLÓN (EXCEPTO HISTÓRICO VERSIONADO Y PLANTILLA DE FLOTA)
 # ==============================================================================
-# Ignoramos todos los ficheros de datos pesados y capas vivas
+# Formatos tabulares y grafos pesados regenerables
 *.parquet
 *.csv
 *.graphml
+
+# Capas vivas y artefactos generados por ETL, inferencia y despacho
 data/silver/
 data/gold/
 data/predictions/
 data/routes*/
+data/snapshots_train/
 
-# Protegemos el histórico diario versionado por GitHub Actions
+# Capa Bronze: ignoramos la caché de APIs y el grafo OSMnx, pero PROTEGEMOS el
+# histórico diario recolectado automáticamente por GitHub Actions (extract.py)
 data/raw/*
 !data/raw/historical/
 !data/raw/historical/*.parquet
 
-# Bloqueamos TODO el contenido del snapshot de ML excepto su .gitkeep
+# Snapshot congelado de experimentación (notebooks/): se ignora su contenido
+# pesado manteniendo únicamente el marcador .gitkeep en el repositorio
 data/gold_snapshot_ml_20261122/*
 !data/gold_snapshot_ml_20261122/.gitkeep
 
-# Snapshots locales de datos usados en reentrenamientos
-data/snapshots_train/
+# (Nota: data/fleet/fleet_operators.json sí se versiona intencionadamente)
 
 # ==============================================================================
-# 3. ARTEFACTOS DE MODELOS (SE VERSIONA metadata.json Y training_history.jsonl, NO LOS BINARIOS)
+# 3. ARTEFACTOS DE MODELOS (MLOps)
 # ==============================================================================
+# Se versionan metadata.json y training_history.jsonl, NO los binarios pesados
 *.joblib
 *.pkl
 
+# Carpetas locales de staging (Challenger) y respaldo histórico (Champion previo)
 models/lgbm_candidate/
 models/archive/
 
 # ==============================================================================
-# 4. DOCUMENTACIÓN COMPILADA, LOGS Y ARCHIVOS AUXILIARES DEL PROYECTO
+# 4. LOGS, DOCUMENTACIÓN COMPILADA Y CARPETAS AUXILIARES LOCALES
 # ==============================================================================
 *.pdf
 *.log
@@ -54,7 +69,7 @@ data_EDA/
 notebooks/BBDD/
 
 # ==============================================================================
-# 5. ARCHIVOS DEL SISTEMA OPERATIVO / GOOGLE DRIVE DESKTOP
+# 5. ARCHIVOS DEL SISTEMA OPERATIVO Y GOOGLE DRIVE DESKTOP
 # ==============================================================================
 desktop.ini
 Thumbs.db

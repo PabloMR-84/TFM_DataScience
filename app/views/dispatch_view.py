@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -25,7 +26,7 @@ def render_dispatch_view(
     if plan is None:
         st.info(
             "No hay ningún plan activo cargado. "
-            "Pulsa **Generar nuevo despacho** en el panel izquierdo."
+            "Pulsa **Generar nuevo despliegue** en el panel izquierdo."
         )
         return
 
@@ -188,6 +189,87 @@ def render_dispatch_view(
     else:
         st.warning("No se encontró el archivo HTML del mapa para este plan.")
 
+    # Hoja de ruta paso a paso para el operario conectado (sin descarga CSV)
+    if focus_operator_name and plan.routes:
+        from app.backend import format_unit_name, get_shift_overview
+        from routing.config import VEHICLE_CAPACITY
+
+        shift_info = get_shift_overview(plan)
+        van_labels = shift_info.get("van_labels", {})
+
+        assigned_route = None
+        for r in plan.routes:
+            raw_lbl = van_labels.get(r.vehicle_id, "")
+            op_name = raw_lbl.split(" · ", 1)[1].strip() if " · " in raw_lbl else ""
+            if op_name.lower() == focus_operator_name.strip().lower():
+                assigned_route = r
+                break
+
+        st.divider()
+        if assigned_route is None:
+            st.info(
+                f"No tienes ruta activa asignada en este ciclo ({plan.timestamp_objetivo})."
+            )
+        else:
+            unit_name = format_unit_name(assigned_route.vehicle_id)
+            st.markdown(f"### 📋 Mi hoja de ruta · {unit_name}")
+
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Paradas", f"{len(assigned_route.stops)}")
+            m2.metric("Bicis a mover", f"{assigned_route.total_bikes_moved}")
+            m3.metric(
+                "Carga (ini → fin)",
+                f"{assigned_route.initial_load} → {assigned_route.final_load} / {VEHICLE_CAPACITY}",
+            )
+            m4.metric("Duración ruta", f"{assigned_route.route_duration_min:.1f} min")
+
+            if not assigned_route.stops:
+                st.info(f"{unit_name} no tiene paradas asignadas en este ciclo.")
+            else:
+                stops_rows = []
+                for s in assigned_route.stops:
+                    eta_short = (
+                        s.eta[11:16] if s.eta and len(s.eta) >= 16 else (s.eta or "-")
+                    )
+                    stops_rows.append(
+                        {
+                            "Parada": s.stop_order,
+                            "Estación": f"{s.station_name} (#{s.station_id})",
+                            "Acción": "Recogida" if s.action == "PICKUP" else "Entrega",
+                            "Bicis": s.bikes_quantity,
+                            "Carga tras parada": f"{s.expected_van_load}/{VEHICLE_CAPACITY}",
+                            "Conducción (min)": round(s.travel_time_from_prev_min, 1),
+                            "Dist. (km)": round(s.distance_from_prev_km, 2),
+                            "Hora llegada": eta_short,
+                        }
+                    )
+                headers_html = "".join(
+                    f'<th style="text-align:left; padding:10px 14px; font-size:0.84rem; '
+                    f'border-bottom:1px solid rgba(156,163,175,0.35); opacity:0.8;">{col}</th>'
+                    for col in stops_rows[0].keys()
+                )
+                rows_html = "".join(
+                    "<tr>"
+                    + "".join(
+                        f'<td style="padding:10px 14px; font-size:0.88rem; '
+                        f'border-bottom:1px solid rgba(156,163,175,0.2);">{val}</td>'
+                        for val in row.values()
+                    )
+                    + "</tr>"
+                    for row in stops_rows
+                )
+                st.markdown(
+                    f"""
+                    <div style="overflow-x:auto; border:1px solid rgba(156,163,175,0.3); border-radius:10px;">
+                        <table style="width:100%; border-collapse:collapse;">
+                            <thead><tr>{headers_html}</tr></thead>
+                            <tbody>{rows_html}</tbody>
+                        </table>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
     # Descargas rápidas (ocultas para el operario; visibles en modo administrador)
     if show_downloads:
         dl1, dl2, _ = st.columns([1, 1, 3])
@@ -208,17 +290,80 @@ def render_dispatch_view(
                 use_container_width=True,
             )
 
-    # Bloque técnico opcional (oculto para el operario; se usará en modo administrador)
+    # Bloque técnico opcional (oculto para el operario; visible en modo administrador)
     if show_tau_details:
-        with st.expander(f"Detalle técnico · τ_mode = {plan.tau_mode:.2f} ({plan.regimen})"):
+        with st.expander(
+            f"Detalle técnico · τ_mode = {plan.tau_mode:.2f} ({plan.regimen})",
+            expanded=False,
+        ):
+            # 1. Metadatos de decisión y ejecución del solver
+            fuente_raw = (
+                str(agent_record.get("fuente_decision", "LLM_AGENT")).upper()
+                if agent_record is not None
+                else "MANUAL"
+            )
+            fuente_map = {
+                "LLM_AGENT": "Agente τ (LLM)",
+                "FALLBACK_DETERMINISTA": "Respaldo determinista",
+                "MANUAL": "Manual / Sin traza",
+            }
+            fuente_lbl = fuente_map.get(fuente_raw, fuente_raw)
+
+            peso_pred = int(round(plan.tau_mode * 100))
+            peso_reac = 100 - peso_pred
+            origen_lbl = (
+                "Base (Cogullada)"
+                if getattr(plan, "start_mode", "depot") == "depot"
+                else "Encadenado (en calle)"
+            )
+            retorno_lbl = " · Con retorno" if getattr(plan, "return_to_base", False) else ""
+
+            solver_status_raw = str(getattr(plan, "solver_status", "OK")).upper()
+            solver_status_map = {
+                "OPTIMAL_OR_FEASIBLE": "Óptimo / Factible",
+                "NO_CANDIDATES": "Sin candidatas",
+                "NO_SOLUTION": "Sin solución",
+            }
+            solver_lbl = solver_status_map.get(solver_status_raw, solver_status_raw)
+            runtime_sec = getattr(plan, "solver_runtime_sec", None)
+            solver_txt = (
+                f"{solver_lbl} ({runtime_sec:.1f} s)"
+                if isinstance(runtime_sec, (int, float))
+                else solver_lbl
+            )
+
+            t1, t2, t3, t4 = st.columns(4)
+            t1.markdown(f"**Fuente decisión**<br>{fuente_lbl}", unsafe_allow_html=True)
+            t2.markdown(
+                f"**Balance (Reac. / Pred.)**<br>{peso_reac}% / {peso_pred}% · `{plan.horizonte_prioritario}`",
+                unsafe_allow_html=True,
+            )
+            t3.markdown(
+                f"**Origen flota**<br>{origen_lbl}{retorno_lbl}",
+                unsafe_allow_html=True,
+            )
+            t4.markdown(f"**Solver OR-Tools**<br>{solver_txt}", unsafe_allow_html=True)
+
+            st.markdown(
+                '<hr style="margin: 0.55rem 0 0.75rem 0; border: none; '
+                'border-top: 1px solid rgba(156, 163, 175, 0.3);" />',
+                unsafe_allow_html=True,
+            )
+
+            # 2. Explicabilidad del agente (o aviso si no hay registro asociado)
             if agent_record is not None:
                 dec = agent_record.get("decision", {})
-                st.write(dec.get("justificacion", ""))
+                justificacion = dec.get("justificacion", "").strip()
                 factores = dec.get("factores_clave", [])
+
+                if justificacion:
+                    st.markdown(f"**Justificación del agente:** {justificacion}")
                 if factores:
-                    st.caption("Factores clave: " + " · ".join(str(f) for f in factores))
+                    tags = " · ".join(f"`{f}`" for f in factores)
+                    st.markdown(f"**Factores clave:** {tags}")
             else:
-                st.write(
-                    f"Plan resuelto con τ = {plan.tau_mode:.2f} "
-                    f"en régimen **{plan.regimen}** (horizonte **{plan.horizonte_prioritario}**)."
+                st.caption(
+                    f"Plan resuelto con τ = {plan.tau_mode:.2f} en régimen **{plan.regimen}** "
+                    f"(horizonte **{plan.horizonte_prioritario}**) sin registro asociado del agente LLM "
+                    f"para este corte (modo manual o sin coincidencia en `agent_decisions.jsonl`)."
                 )
