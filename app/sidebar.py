@@ -30,15 +30,12 @@ def render_operator_sidebar(
                 st.session_state["ui_theme"] = "light"
                 st.rerun()
         with col_dark:
-            if st.button(
+            with st.popover(
                 "☾",
-                key="btn_theme_dark",
-                help="Tema oscuro",
-                type="primary" if current_theme == "dark" else "secondary",
+                help="Tema oscuro (próximamente)",
                 use_container_width=True,
             ):
-                st.session_state["ui_theme"] = "dark"
-                st.rerun()
+                st.markdown("🌙 **Modo oscuro no disponible todavía.**  \n¡Próximamente!")
 
         st.title("🚲 SmartRebalance ZGZ")
         st.caption("Panel operativo · Bizi Zaragoza")

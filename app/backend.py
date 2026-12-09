@@ -181,6 +181,13 @@ def load_model_metadata(metadata_path: Path = MODEL_METADATA_PATH) -> Optional[d
         return None
 
 
+def load_training_history(
+    history_path: Path = ROOT_DIR / "models" / "lgbm_v1" / "training_history.jsonl",
+) -> list[dict[str, Any]]:
+    """Carga el historial acumulativo de entrenamientos (training_history.jsonl)."""
+    return load_jsonl_records(history_path)
+
+
 def format_unit_name(vehicle_id: str) -> str:
     """Convierte 'VAN_01' -> 'Unidad 01' (o 'VAN_01 · Nombre' -> 'Unidad 01 · Nombre')."""
     if not vehicle_id:

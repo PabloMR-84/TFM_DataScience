@@ -8,6 +8,24 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-09
+
+### Added
+- **Cuarta pestaña de Auditoría operativa, LLMOps y MLOps en el Portal de Administrador (`app/views/audit_view.py`, `app/admin_portal.py`, `app/backend.py`):**
+  - Integración de **📊 Auditoría y MLOps** en `app/admin_portal.py` y nuevo cargador `load_training_history()` en `app/backend.py` para `models/lgbm_v1/training_history.jsonl`.
+  - Rediseño modular de `app/views/audit_view.py` en 3 sub-vistas mediante `st.segmented_control` (**📈 Histórico operativo**, **🤖 Auditoría LLMOps** y **🧠 Modelo y MLOps**), con tarjetas `.kpi-card` protegidas contra desbordamiento, gráficos Plotly rediseñados (ejes horizontales, leyenda inferior, franjas de régimen y media global en leyenda), banda de trazabilidad con huella `SHA-256` desplegable (`ⓘ`), tablas con recorte limpio (`…`), modales `@st.dialog` (**⛶ Ampliar tabla**) con expansión `:hover` (`ⓘ`) para textos largos/hashes íntegros y exportación `.csv`.
+- **Control nativo de centrado en el mapa Folium (`app/views/dispatch_view.py`):** Inyección de un botón de centrado (`⌖`) acoplado a la barra de zoom (`+`/`-`) de Leaflet para ambos perfiles (Administrador y Operario), reencuadrando automáticamente las polilíneas activas con `fitBounds`.
+- **Parada `0` (Salida) en hojas de ruta detalladas (`app/views/fleet_view.py`):** Incorporación de una fila inicial atenuada en la tabla HTML por unidad para visibilizar el punto de origen encadenado o salida desde Base Cogullada y su carga inicial sin alterar la exportación `.csv`.
+
+### Changed
+- **Sistema unificado de tarjetas KPI (`.kpi-card`) (`app/streamlit_app.py`, `app/views/dispatch_view.py`, `app/views/fleet_view.py`, `app/views/shifts_view.py`):** Estandarización mediante clase CSS global (borde fino, altura mínima uniforme y alineación vertical centrada) en todas las vistas, manteniendo el despliegue `:hover` (`ⓘ`) en *Guardia / Reserva*.
+- **Refinamiento visual y usabilidad en Mapa, Flota y Turnos (`app/views/dispatch_view.py`, `app/views/fleet_view.py`, `app/views/shifts_view.py`):**
+  - Reubicación del desplegable **Detalle técnico · $\tau_{\text{mode}}$** entre las tarjetas KPI y el mapa Folium en modo Administrador.
+  - Incorporación del día de la semana y fecha `DD-MM-YYYY` en la primera tarjeta KPI de Flota y aplicación de estilo condicional en la tabla resumen (`_style_fleet_summary`).
+  - Simplificación de encabezados del cronograma 24 h (`Unidad 01 · 24/24 h en calle`), incorporación de divisores verticales discontinuos naranjas en cada relevo de operario y código de color por rol operativo en el cuadrante semanal (`_style_admin_weekly_summary`).
+- **Aviso contextual de modo oscuro en barra lateral (`app/sidebar.py`):** Sustitución del cambio de tema en el botón `☾` por un `st.popover` anclado que informa de su disponibilidad próxima manteniendo el tema claro activo.
+- **Empaquetado y documentación (`pyproject.toml`, `app/README.md`, `CHANGELOG.md`):** Actualización a versión `0.6.4` y sincronización de la documentación del frontal web.
+
 ## [0.6.3] - 2026-12-09
 
 ### Added
