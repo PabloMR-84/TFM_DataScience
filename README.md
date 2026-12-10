@@ -129,10 +129,7 @@ Interfaz web con acceso separado por roles (**Operario** con PIN individual, **A
 streamlit run app/streamlit_app.py
 ```
 
-*(Opcional) Para regenerar en local el paquete de simulaciones del Modo Demo (`data/demo/`):*
-```bash
-python scripts/build_demo_pack.py
-```
+> **Paquete del Modo Demo (`data/demo/`):** Para usar el Modo Demo sin necesidad de regenerar las simulaciones ni consumir cuota de API, descarga la carpeta `data/demo/` desde [Google Drive](https://drive.google.com/drive/folders/14lUzigEd7Uj3w10gJnFT8jx2-6kZwKcL?usp=sharing) y colócala en `data/demo/`. También puedes regenerarla en local ejecutando `python scripts/build_demo_pack.py`.
 
 ---
 
