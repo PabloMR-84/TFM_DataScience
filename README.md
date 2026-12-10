@@ -1,6 +1,6 @@
 # TFM_DataScience — SmartRebalance ZGZ
 
-**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos), un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas) y un **panel operativo interactivo en Streamlit** con acceso separado por roles, cuadrante semanal de plantilla y mapas calle a calle.
+**SmartRebalance ZGZ** es un sistema analítico, predictivo y prescriptivo para la gestión proactiva de la red de bicicletas públicas **Bizi Zaragoza** (276 estaciones). El proyecto integra un pipeline de datos con arquitectura Medallón (*Bronze -> Silver -> Gold*) y red viaria real (OSMnx), modelos de Machine Learning multi-horizonte (`+1h`, `+2h` y `+3h`) con trazabilidad SHA-256 y calibración dinámica de umbrales de saturación, un agente LLM autónomo para regular el parámetro operativo $\tau_{\text{mode}}$, un motor prescriptivo de optimización de rutas **CVRPPD** en **Google OR-Tools** (política adaptativa en cascada de 3 niveles y calendario de turnos continuos de 8 horas sin turnos partidos), un orquestador operativo *end-to-end* para el despacho en bloque de la flota (hasta 6 furgonetas de 22 plazas en operación 24 horas) y un **panel operativo interactivo en Streamlit** con acceso separado por roles (**Operario**, **Administrador** y **Modo Demo**), tema claro/oscuro corporativo Bizi Zaragoza, cuadrante semanal de plantilla y mapas calle a calle.
 
 ---
 
@@ -11,15 +11,15 @@ El repositorio sigue una arquitectura modular estándar (*src-layout*) que separ
 ```text
 TFM/
 ├── .github/workflows/    # Automatización de captura periódica cada 10 min (GitHub Actions)
-├── .streamlit/           # Tema visual (config.toml) y secretos locales (secrets.toml, ignorado en Git)
-├── app/                  # Frontal operativo en Streamlit (login por roles, tema claro/oscuro, views/)
+├── .streamlit/           # Tema visual Bizi (config.toml) y secretos locales (secrets.toml, ignorado en Git)
+├── app/                  # Frontal operativo en Streamlit (Operario, Admin, Modo Demo, tema claro/oscuro, views/)
 ├── assets/               # Imágenes y recursos visuales para la documentación
-├── data/                 # Capas Medallón (raw, silver, gold), plantilla (fleet/), predicciones y rutas por día
+├── data/                 # Capas Medallón (raw, silver, gold), plantilla (fleet/), demo/, predicciones y rutas
 ├── docs/                 # Documentación técnica y memoria de entregas del TFM
 ├── logs/                 # Trazabilidad JSONL: LLMOps (agent_decisions) y flota (fleet_history)
 ├── models/               # Modelos entrenados (locales) y metadatos versionados (metadata.json + SHA-256)
 ├── notebooks/            # Cuadernos de experimentación, evaluación, SHAP, agente LLM y rutas
-├── scripts/              # Orquestadores ejecutables (ETL, train, predict, route y dispatch)
+├── scripts/              # Orquestadores ejecutables (ETL, train, predict, route, dispatch y build_demo_pack)
 ├── src/                  # Código fuente empaquetado (etl/, modeling/, agent/, routing/, orchestration/)
 ├── .env                  # Variables de entorno locales (BIZI_API_KEY, GEMINI_API_KEY, ADMIN_PASSWORD)
 ├── .gitignore            # Exclusiones de control de versiones (binarios, datos vivos, caché, logs)
@@ -124,9 +124,14 @@ python scripts/run_dispatch.py --output-dir data/routes_test --clean-output
 ```
 
 ### 6. Panel Operativo Interactivo (Streamlit)
-Interfaz web con acceso separado por roles (**Operario** con PIN individual y **Administrador** con `ADMIN_PASSWORD`), persistencia de sesión tras recarga (`F5`), conmutador de tema claro/oscuro y conexión directa a `src/orchestration/` y `src/routing/`. Permite lanzar ciclos completos actualizados desde GitHub, resetear la caché de rutas para salir desde Cogullada, visualizar el mapa interactivo Folium filtrado por operario, consultar las hojas de ruta de la flota y revisar el cuadrante semanal de turnos de 40 horas (`data/fleet/fleet_operators.json`):
+Interfaz web con acceso separado por roles (**Operario** con PIN individual, **Administrador** con `ADMIN_PASSWORD` y **Modo Demo** sin credenciales sobre 12 simulaciones precalculadas en `data/demo/`), persistencia de sesión y pestañas ante recargas (`F5`), conmutador de tema claro/oscuro alineado con la paleta de **Bizi Zaragoza** y conexión directa a `src/orchestration/` y `src/routing/`:
 ```bash
 streamlit run app/streamlit_app.py
+```
+
+*(Opcional) Para regenerar en local el paquete de simulaciones del Modo Demo (`data/demo/`):*
+```bash
+python scripts/build_demo_pack.py
 ```
 
 ---
@@ -180,6 +185,7 @@ Crea o edita un archivo llamado `.env` ubicado en la raíz del proyecto (`TFM/.e
 BIZI_API_KEY=tu_clave_datosbizi_aqui
 GEMINI_API_KEY=tu_clave_gemini_aqui
 ADMIN_PASSWORD=tu_clave_administrador_aqui
+ENABLE_DEMO_MODE=true
 ```
 
 Para el panel web de Streamlit, `app/backend.py` lee automáticamente `.env` y, opcionalmente, admite `.streamlit/secrets.toml` (en formato TOML con comillas dobles, también ignorado en `.gitignore`):
@@ -188,6 +194,7 @@ Para el panel web de Streamlit, `app/backend.py` lee automáticamente `.env` y, 
 GEMINI_API_KEY = "tu_clave_gemini_aqui"
 BIZI_API_KEY = "tu_clave_datosbizi_aqui"
 ADMIN_PASSWORD = "tu_clave_administrador_aqui"
+ENABLE_DEMO_MODE = true
 ```
 
 > **Nota de Seguridad e Integridad:**

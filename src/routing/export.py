@@ -18,10 +18,10 @@ VAN_COLORS: list[str] = [
     "#2ca02c",  # VAN_03 - Verde
     "#9467bd",  # VAN_04 - Morado
     "#ff7f0e",  # VAN_05 - Naranja
-    "#17becf",  # VAN_06 - Cian
+    "#eab308",  # VAN_06 - Amarillo
 ]
 
-VAN_COLOR_DOTS: list[str] = ["🔵", "🔴", "🟢", "🟣", "🟠", "🩵"]
+VAN_COLOR_DOTS: list[str] = ["🔵", "🔴", "🟢", "🟣", "🟠", "🟡"]
 
 
 def save_route_plan_json(plan: RoutePlan, output_path: Path) -> Path:
@@ -79,6 +79,7 @@ def export_routes_map_html(
     output_path: Path,
     graph_path: Optional[Path] = None,
     initial_fleet_state: Optional[list[VehicleState]] = None,
+    day_type_effective: Optional[str] = None,
 ) -> Path:
     """Genera un mapa interactivo Folium con aproximación (discontinua) y ruta (continua)."""
     import folium

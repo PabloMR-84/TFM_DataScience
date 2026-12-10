@@ -28,6 +28,7 @@ from routing.schemas import RoutePlan, VehicleState
 from routing.shifts import resolve_shift_fleet_plan, split_fleet_by_shift
 
 ROUTES_TEST_DIR: Path = ROOT_DIR / "data" / "routes_test"
+DEMO_DIR: Path = ROOT_DIR / "data" / "demo"
 AGENT_LOG_PATH: Path = ROOT_DIR / "logs" / "agent_decisions.jsonl"
 MODEL_METADATA_PATH: Path = ROOT_DIR / "models" / "lgbm_v1" / "metadata.json"
 FLEET_OPERATORS_PATH: Path = ROOT_DIR / "data" / "fleet" / "fleet_operators.json"
@@ -40,7 +41,7 @@ STANDBY_LABEL: str = (
 def configure_runtime_secrets() -> dict[str, bool]:
     """Inyecta secretos desde st.secrets en os.environ con respaldo en .env."""
     load_dotenv(ROOT_DIR / ".env")
-    for key in ("GEMINI_API_KEY", "BIZI_API_KEY", "ADMIN_PASSWORD"):
+    for key in ("GEMINI_API_KEY", "BIZI_API_KEY", "ADMIN_PASSWORD", "ENABLE_DEMO_MODE"):
         if not os.environ.get(key):
             try:
                 if key in st.secrets:
@@ -51,6 +52,23 @@ def configure_runtime_secrets() -> dict[str, bool]:
         "gemini": bool(os.environ.get("GEMINI_API_KEY")),
         "bizi": bool(os.environ.get("BIZI_API_KEY")),
     }
+
+
+def is_demo_mode_enabled() -> bool:
+    """Indica si el acceso al Modo Demo está habilitado en secrets.toml o .env."""
+    raw_val: Any = None
+    try:
+        if "ENABLE_DEMO_MODE" in st.secrets:
+            raw_val = st.secrets["ENABLE_DEMO_MODE"]
+    except Exception:
+        pass
+
+    if raw_val is None:
+        raw_val = os.environ.get("ENABLE_DEMO_MODE", "true")
+
+    if isinstance(raw_val, bool):
+        return raw_val
+    return str(raw_val).strip().lower() in ("1", "true", "yes", "si", "sí", "on")
 
 
 def get_output_dir(env_mode: str) -> Path:
@@ -492,10 +510,55 @@ def verify_session_token(token: str) -> tuple[Optional[str], Optional[str]]:
     if not token or token.count("|") != 2:
         return None, None
     role, encoded_user, sig = token.split("|", 2)
-    if role not in ("operator", "admin"):
+    if role not in ("operator", "admin", "demo"):
         return None, None
     payload = f"{role}|{encoded_user}"
     expected_sig = hmac.new(_get_session_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
     if not hmac.compare_digest(sig, expected_sig):
         return None, None
     return role, unquote(encoded_user)
+
+
+def load_demo_manifest(demo_dir: Path = DEMO_DIR) -> Optional[dict[str, Any]]:
+    """Carga data/demo/manifest.json con el índice de días y simulaciones."""
+    manifest_path = demo_dir / "manifest.json"
+    if not manifest_path.exists():
+        return None
+    try:
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def load_demo_scenario_artifacts(
+    scenario: dict[str, Any],
+    demo_dir: Path = DEMO_DIR,
+) -> tuple[Optional[RoutePlan], Optional[str], Optional[Path], Optional[Path]]:
+    """Carga el RoutePlan y el mapa HTML de un escenario concreto de data/demo/."""
+    plan_rel = scenario.get("plan_file")
+    if not plan_rel:
+        return None, None, None, None
+
+    plan_path = demo_dir / plan_rel
+    if not plan_path.exists():
+        return None, None, None, None
+
+    try:
+        plan = RoutePlan.model_validate_json(plan_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None, None, None, None
+
+    html_rel = scenario.get("html_file")
+    html_path = (demo_dir / html_rel) if html_rel else plan_path.with_suffix(".html")
+    map_html: Optional[str] = None
+    if html_path.exists():
+        map_html = html_path.read_text(encoding="utf-8")
+    else:
+        html_path = None
+
+    return plan, map_html, plan_path, html_path
+
+
+def load_demo_agent_decisions(demo_dir: Path = DEMO_DIR) -> list[dict[str, Any]]:
+    """Carga el registro LLMOps aislado del paquete de demostración."""
+    return load_jsonl_records(demo_dir / "demo_agent_decisions.jsonl")

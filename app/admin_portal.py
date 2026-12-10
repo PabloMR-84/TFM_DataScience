@@ -15,7 +15,7 @@ from app.backend import (
     load_model_metadata,
     load_training_history,
 )
-from app.sidebar import render_operator_sidebar
+from app.sidebar import render_operator_sidebar, render_persistent_tabs
 from app.views.audit_view import render_audit_view
 from app.views.dispatch_view import render_dispatch_view
 from app.views.fleet_view import render_fleet_view
@@ -82,16 +82,17 @@ def render_admin_portal(
     active_plan_path = st.session_state.get("active_plan_path")
     active_html_path = st.session_state.get("active_html_path")
 
-    tab_map, tab_fleet, tab_shifts, tab_audit = st.tabs(
-        [
-            "🗺️ Mapa de rutas",
-            "🚐 Flota y hojas de ruta",
-            "📅 Turnos y plantilla",
-            "📊 Auditoría y MLOps",
-        ]
+    active_tab = render_persistent_tabs(
+        {
+            "map": "🗺️ Mapa de rutas",
+            "fleet": "🚐 Flota y hojas de ruta",
+            "shifts": "📅 Turnos y plantilla",
+            "audit": "📊 Auditoría y MLOps",
+        },
+        key="admin_active_tab",
     )
 
-    with tab_map:
+    if active_tab == "map":
         agent_record = (
             find_matching_agent_decision(active_plan)
             if active_plan is not None
@@ -107,14 +108,11 @@ def render_admin_portal(
             show_downloads=True,
             focus_operator_name=None,
         )
-
-    with tab_fleet:
+    elif active_tab == "fleet":
         render_fleet_view(plan=active_plan)
-
-    with tab_shifts:
+    elif active_tab == "shifts":
         render_shifts_view(current_operator=None, is_admin=True)
-
-    with tab_audit:
+    elif active_tab == "audit":
         render_audit_view(
             fleet_history=load_fleet_history(output_dir),
             agent_decisions=load_agent_decisions(),

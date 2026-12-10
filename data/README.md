@@ -1,6 +1,6 @@
 # 📂 Arquitectura y Gestión de Datos (`data/`)
 
-Este directorio almacena todas las capas de datos del proyecto **SmartRebalance ZGZ**, organizadas siguiendo una **Arquitectura Medallón** (`raw` $\rightarrow$ `silver` $\rightarrow$ `gold`), junto con la configuración de plantilla (`fleet/`), las salidas de inferencia (`predictions/`), los planes y mapas de rutas (`routes/`, `routes_test/`), los *snapshots* locales de entrenamiento (`snapshots_train/`) y la instantánea congelada para experimentación (`gold_snapshot_ml_20261122/`).
+Este directorio almacena todas las capas de datos del proyecto **SmartRebalance ZGZ**, organizadas siguiendo una **Arquitectura Medallón** (`raw` $\rightarrow$ `silver` $\rightarrow$ `gold`), junto con la configuración de plantilla (`fleet/`), el paquete de simulaciones del Modo Demo (`demo/`), las salidas de inferencia (`predictions/`), los planes y mapas de rutas (`routes/`, `routes_test/`), los *snapshots* locales de entrenamiento (`snapshots_train/`) y la instantánea congelada para experimentación (`gold_snapshot_ml_20261122/`).
 
 > **Nota sobre credenciales:** El procedimiento para obtener y configurar la variable de entorno `BIZI_API_KEY` se encuentra detallado en el [`README.md` principal](../README.md). No obstante, el pipeline ETL permite ejecutarse en **modo 100 % offline** reutilizando los ficheros cacheados en `data/raw/`.
 
@@ -35,6 +35,7 @@ data/
 │   └── zaragoza_drive.graphml  # Grafo viario de Zaragoza cacheado localmente (ignorado en Git)
 ├── fleet/                      # [Versionado en Git] Configuración de plantilla y turnos (40 h)
 │   └── fleet_operators.json    # Conductores titulares/cobertura, cuadrante semanal y PINs de acceso
+├── demo/                       # Paquete precalculado del Modo Demo (manifest.json, rutas, mapas y logs; ignorado)
 ├── silver/                     # Capa Silver: datos limpios, tipados y nodos viarios (regenerable)
 ├── gold/                       # Capa Gold: modelo en estrella, matriz OD y df_gold (regenerable)
 ├── predictions/                # Inferencia batch generada por scripts/predict_model.py (regenerable)
@@ -58,6 +59,10 @@ Almacena las respuestas originales de la API sin alterar su estructura ni imputa
 
 ### Plantilla y Turnos de Flota (`data/fleet/`)
 * **`fleet_operators.json` (Versionado en Git):** Define la plantilla de 18 operarios (titulares y cobertura/correturnos), su asignación a las 6 unidades (`VAN_01`–`VAN_06`) por turno continuo de 8 horas (`WEEKDAY` y `WEEKEND`), el cuadrante semanal de 40 horas (`WEEKLY_ROSTER_40H`) y las claves de acceso de demostración (`OPERATOR_PINS`) consumidas por el panel de Streamlit y los mapas Folium.
+
+### Paquete del Modo Demo (`data/demo/`)
+Generado localmente mediante `python scripts/build_demo_pack.py` (ignorado en `.gitignore`):
+* Contiene `manifest.json`, las 12 simulaciones precalculadas (`.json` y `.html` para una jornada laborable y un festivo, incluyendo incidencias urbanas), `fleet_history.jsonl` y `demo_agent_decisions.jsonl` aislados para explorar el panel de Streamlit sin credenciales ni consumo de API.
 
 ### Capa Silver (`data/silver/`)
 Generada automáticamente por el módulo `src/etl/cleaning.py`. Aplica reglas deterministas de saneamiento sobre la capa Raw:
@@ -109,6 +114,10 @@ Generada automáticamente por `scripts/train_model.py` (salvo `--no-snapshot-dat
 * **Generación de Rutas y Despacho End-to-End:** Las carpetas `data/routes/` y `data/routes_test/` están excluidas en `.gitignore` y se generan bajo demanda con:
   ```bash
   python scripts/run_dispatch.py
+  ```
+* **Regeneración del Modo Demo:** La carpeta `data/demo/` está excluida en `.gitignore` y se genera bajo demanda con:
+  ```bash
+  python scripts/build_demo_pack.py
   ```
 * **Sincronización de capturas históricas:** Para incorporar los últimos archivos diarios acumulados por el *scheduler* automático en GitHub:
   ```bash

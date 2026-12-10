@@ -52,7 +52,7 @@ def render_dispatch_view(
                 <div class="kpi-card-label">Corte operativo</div>
                 <div class="kpi-card-value">{hora_corte}</div>
                 <div class="kpi-card-pill-wrap">
-                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
+                    <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
                         {fecha_corte}
                     </span>
                 </div>
@@ -72,7 +72,7 @@ def render_dispatch_view(
                     <span style="color: #2563EB;">↓{k.total_dropoffs}</span>
                 </div>
                 <div class="kpi-card-pill-wrap">
-                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
+                    <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
                         ↑ {k.active_vehicles} furgonetas activas
                     </span>
                 </div>
@@ -88,7 +88,7 @@ def render_dispatch_view(
                 <div class="kpi-card-label">Paradas totales</div>
                 <div class="kpi-card-value">{k.total_stops}</div>
                 <div class="kpi-card-pill-wrap">
-                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
+                    <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
                         Distancia: {k.total_distance_km:.1f} km
                     </span>
                 </div>
@@ -104,7 +104,7 @@ def render_dispatch_view(
                 <div class="kpi-card-label">Duración máx.</div>
                 <div class="kpi-card-value">{k.max_route_duration_min:.0f} min</div>
                 <div class="kpi-card-pill-wrap">
-                    <span class="kpi-card-pill" style="background-color: rgba(27, 127, 58, 0.12); color: #1B7F3A;">
+                    <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
                         Límite ≤ 90 min
                     </span>
                 </div>
@@ -117,7 +117,7 @@ def render_dispatch_view(
     if show_tau_details:
         st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)
         with st.expander(
-            f"Detalle técnico · τ_mode = {plan.tau_mode:.2f} ({plan.regimen})",
+            f"Detalle técnico · $\\tau_{{\\text{{mode}}}}$ = {plan.tau_mode:.2f} ({plan.regimen})",
             expanded=False,
         ):
             # 1. Metadatos de decisión y ejecución del solver
@@ -156,7 +156,59 @@ def render_dispatch_view(
                 else solver_lbl
             )
 
-            t1, t2, t3, t4 = st.columns(4)
+            st.markdown(
+                """
+                <style>
+                .st-key-tau_info_pop [data-testid="stPopoverButton"] > :not(:has(p)) {
+                    display: none !important;
+                }
+                .st-key-tau_info_pop [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] {
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    width: auto !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                }
+                .st-key-tau_info_pop [data-testid="stPopoverButton"] {
+                    width: 1.75rem !important;
+                    min-width: 1.75rem !important;
+                    height: 1.75rem !important;
+                    min-height: 1.75rem !important;
+                    padding: 0 !important;
+                    gap: 0 !important;
+                    border-radius: 50% !important;
+                    border: 1.5px solid rgba(107, 114, 128, 0.55) !important;
+                    background: rgba(156, 163, 175, 0.08) !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    margin-left: auto !important;
+                }
+                .st-key-tau_info_pop [data-testid="stPopoverButton"]:hover {
+                    border-color: #0F766E !important;
+                    background: rgba(13, 148, 136, 0.10) !important;
+                }
+                .st-key-tau_info_pop [data-testid="stPopoverButton"] p {
+                    font-family: Georgia, serif !important;
+                    font-style: italic !important;
+                    font-weight: 700 !important;
+                    font-size: 0.95rem !important;
+                    line-height: 1 !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                }
+                [data-testid="stPopoverBody"] .katex-display {
+                    overflow: hidden !important;
+                    font-size: 0.92rem !important;
+                    margin: 0.35rem 0 !important;
+                }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            t1, t2, t3, t4, t_info = st.columns([1.2, 1.3, 1.2, 1.3, 0.35])
             t1.markdown(f"**Fuente decisión**<br>{fuente_lbl}", unsafe_allow_html=True)
             t2.markdown(
                 f"**Balance (Reac. / Pred.)**<br>{peso_reac}% / {peso_pred}% · `{plan.horizonte_prioritario}`",
@@ -167,6 +219,23 @@ def render_dispatch_view(
                 unsafe_allow_html=True,
             )
             t4.markdown(f"**Solver OR-Tools**<br>{solver_txt}", unsafe_allow_html=True)
+            with t_info:
+                with st.container(key="tau_info_pop"):
+                    with st.popover("i", help="¿Qué es el parámetro τ?"):
+                        st.markdown(r"**¿Qué es $\tau_{\text{mode}}$?**")
+                        st.markdown(
+                            "Parámetro entre **0** (reactivo) y **1** (predictivo) que combina la ocupación "
+                            "**real actual** de cada estación con la **previsión futura de LightGBM**:"
+                        )
+                        st.latex(
+                            r"y_{\text{eff}} = (1 - \tau_{\text{mode}}) \cdot y_{\text{actual}} "
+                            r"+ \tau_{\text{mode}} \cdot \hat{y}_{\text{futura}}"
+                        )
+                        st.caption(
+                            f"En este corte, OR-Tools pondera un **{peso_reac}%** el estado real actual y un "
+                            f"**{peso_pred}%** la predicción a `{plan.horizonte_prioritario}` "
+                            "(respetando siempre las bicis y anclajes libres reales disponibles)."
+                        )
 
             st.markdown(
                 '<hr style="margin: 0.55rem 0 0.75rem 0; border: none; '
@@ -192,12 +261,18 @@ def render_dispatch_view(
                     f"para este corte (modo manual o sin coincidencia en `agent_decisions.jsonl`)."
                 )
 
+
     # Mapa interactivo ocupando el protagonismo inmediato de la pantalla (sin marca Leaflet)
     if map_html:
-        clean_map_html = map_html.replace(
-            "</head>",
-            "<style>.leaflet-control-attribution { display: none !important; }</style></head>",
-            1,
+        clean_map_html = (
+            map_html.replace("🩵", "🟡")
+            .replace("\\ud83e\\ude75", "🟡")
+            .replace("#17becf", "#eab308")
+            .replace(
+                "</head>",
+                "<style>.leaflet-control-attribution { display: none !important; }</style></head>",
+                1,
+            )
         )
         focus_js_val = (
             f'"{focus_operator_name.replace(chr(34), "")}"'
@@ -330,14 +405,80 @@ def render_dispatch_view(
             unit_name = format_unit_name(assigned_route.vehicle_id)
             st.markdown(f"### 📋 Mi hoja de ruta · {unit_name}")
 
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Paradas", f"{len(assigned_route.stops)}")
-            m2.metric("Bicis a mover", f"{assigned_route.total_bikes_moved}")
-            m3.metric(
-                "Carga (ini → fin)",
-                f"{assigned_route.initial_load} → {assigned_route.final_load} / {VEHICLE_CAPACITY}",
+            route_pickups = sum(
+                s.bikes_quantity for s in assigned_route.stops if s.action == "PICKUP"
             )
-            m4.metric("Duración ruta", f"{assigned_route.route_duration_min:.1f} min")
+            route_dropoffs = sum(
+                s.bikes_quantity for s in assigned_route.stops if s.action != "PICKUP"
+            )
+
+            m1, m2, m3, m4 = st.columns(4)
+            with m1:
+                st.markdown(
+                    f"""
+                    <div class="kpi-card">
+                        <div class="kpi-card-label">Paradas</div>
+                        <div class="kpi-card-value">{len(assigned_route.stops)}</div>
+                        <div class="kpi-card-pill-wrap">
+                            <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
+                                Distancia: {assigned_route.route_distance_km:.1f} km
+                            </span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with m2:
+                st.markdown(
+                    f"""
+                    <div class="kpi-card">
+                        <div class="kpi-card-label">Bicis a mover</div>
+                        <div class="kpi-card-value" style="font-weight: 500;">
+                            <span style="color: #16A34A;">↑{route_pickups}</span>
+                            <span style="opacity: 0.45; font-weight: 300;"> / </span>
+                            <span style="color: #2563EB;">↓{route_dropoffs}</span>
+                        </div>
+                        <div class="kpi-card-pill-wrap">
+                            <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
+                                {assigned_route.total_bikes_moved} movimientos totales
+                            </span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with m3:
+                st.markdown(
+                    f"""
+                    <div class="kpi-card">
+                        <div class="kpi-card-label">Carga (ini → fin)</div>
+                        <div class="kpi-card-value">{assigned_route.initial_load} → {assigned_route.final_load} / {VEHICLE_CAPACITY}</div>
+                        <div class="kpi-card-pill-wrap">
+                            <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
+                                Capacidad máx. {VEHICLE_CAPACITY} bicis
+                            </span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with m4:
+                st.markdown(
+                    f"""
+                    <div class="kpi-card">
+                        <div class="kpi-card-label">Duración ruta</div>
+                        <div class="kpi-card-value">{assigned_route.route_duration_min:.1f} min</div>
+                        <div class="kpi-card-pill-wrap">
+                            <span class="kpi-card-pill" style="background-color: rgba(13, 148, 136, 0.12); color: #0F766E;">
+                                Traslado: {assigned_route.approach_time_min:.1f} min
+                            </span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+            st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
 
             if not assigned_route.stops:
                 st.info(f"{unit_name} no tiene paradas asignadas en este ciclo.")
@@ -354,32 +495,87 @@ def render_dispatch_view(
                             "Acción": "Recogida" if s.action == "PICKUP" else "Entrega",
                             "Bicis": s.bikes_quantity,
                             "Carga tras parada": f"{s.expected_van_load}/{VEHICLE_CAPACITY}",
-                            "Conducción (min)": round(s.travel_time_from_prev_min, 1),
-                            "Dist. (km)": round(s.distance_from_prev_km, 2),
+                            "Conducción (min)": f"{s.travel_time_from_prev_min:.1f}",
+                            "Dist. (km)": f"{s.distance_from_prev_km:.2f}",
+                            "Acum. (min)": f"{s.cumulative_route_time_min:.1f}",
                             "Hora llegada": eta_short,
                         }
                     )
+
+                if assigned_route.start_location_type == "DEPOT":
+                    origin_label = "Base Cogullada"
+                elif (
+                    assigned_route.start_location_type == "STATION"
+                    and assigned_route.start_station_id is not None
+                ):
+                    origin_label = f"Estación #{assigned_route.start_station_id}"
+                else:
+                    origin_label = assigned_route.start_location_type
+
+                origin_badge = (
+                    '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+                    'font-size:0.8rem; font-weight:600; background:rgba(156,163,175,0.18); color:#6B7280;">'
+                    'Salida</span>'
+                )
+                origin_row = {
+                    "Parada": "0",
+                    "Estación": origin_label,
+                    "Acción": origin_badge,
+                    "Bicis": "—",
+                    "Carga tras parada": f"{assigned_route.initial_load}/{VEHICLE_CAPACITY}",
+                    "Conducción (min)": "—",
+                    "Dist. (km)": "—",
+                    "Acum. (min)": "—",
+                    "Hora llegada": "—",
+                }
+
                 headers_html = "".join(
-                    f'<th style="text-align:left; padding:10px 14px; font-size:0.84rem; '
+                    f'<th style="text-align:left; padding:10px 12px; font-size:0.84rem; '
                     f'border-bottom:1px solid rgba(156,163,175,0.35); opacity:0.8;">{col}</th>'
                     for col in stops_rows[0].keys()
                 )
-                rows_html = "".join(
-                    "<tr>"
+                body_rows = [
+                    '<tr style="background:rgba(156,163,175,0.05); opacity:0.75;">'
                     + "".join(
-                        f'<td style="padding:10px 14px; font-size:0.88rem; '
+                        f'<td style="padding:9px 12px; font-size:0.88rem; '
                         f'border-bottom:1px solid rgba(156,163,175,0.2);">{val}</td>'
-                        for val in row.values()
+                        for val in origin_row.values()
                     )
                     + "</tr>"
-                    for row in stops_rows
-                )
+                ]
+                for row in stops_rows:
+                    cells = []
+                    for col, val in row.items():
+                        if col == "Acción":
+                            if val == "Recogida":
+                                badge = (
+                                    '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+                                    'font-size:0.8rem; font-weight:600; background:rgba(22,163,74,0.14); color:#16A34A;">'
+                                    'Recogida</span>'
+                                )
+                            else:
+                                badge = (
+                                    '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+                                    'font-size:0.8rem; font-weight:600; background:rgba(37,99,235,0.14); color:#2563EB;">'
+                                    'Entrega</span>'
+                                )
+                            cells.append(
+                                f'<td style="padding:9px 12px; font-size:0.88rem; '
+                                f'border-bottom:1px solid rgba(156,163,175,0.2);">{badge}</td>'
+                            )
+                        else:
+                            cells.append(
+                                f'<td style="padding:9px 12px; font-size:0.88rem; '
+                                f'border-bottom:1px solid rgba(156,163,175,0.2);">{val}</td>'
+                            )
+                    body_rows.append("<tr>" + "".join(cells) + "</tr>")
+
                 st.markdown(
                     f"""
-                    <div style="overflow-x:auto; border:1px solid rgba(156,163,175,0.3); border-radius:10px;">
+                    <div style="overflow-x:auto; border:1px solid rgba(156,163,175,0.3); border-radius:10px; margin-top:0.5rem;">
                         <table style="width:100%; border-collapse:collapse;">
                             <thead><tr>{headers_html}</tr></thead>
-                            <tbody>{rows_html}</tbody>
+                            <tbody>{"".join(body_rows)}</tbody>
                         </table>
                     </div>
                     """,
@@ -388,7 +584,8 @@ def render_dispatch_view(
 
     # Descargas rápidas (ocultas para el operario; visibles en modo administrador)
     if show_downloads:
-        dl1, dl2, _ = st.columns([1, 1, 3])
+        st.markdown("<div style='height:0.15rem;'></div>", unsafe_allow_html=True)
+        dl1, dl2, _ = st.columns([1.6, 1.6, 1.8])
         if html_path and html_path.exists():
             dl1.download_button(
                 label="📥 Descargar mapa (.html)",

@@ -15,7 +15,7 @@ import streamlit as st
 REGIME_COLORS: dict[str, str] = {
     "REACTIVO": "#DC2626",
     "HIBRIDO": "#D97706",
-    "PREDICTIVO": "#1B7F3A",
+    "PREDICTIVO": "#0F766E",
 }
 
 
@@ -44,8 +44,8 @@ def _render_kpi_card(
     label: str,
     value: str,
     pill: str,
-    pill_bg: str = "rgba(27, 127, 58, 0.12)",
-    pill_fg: str = "#1B7F3A",
+    pill_bg: str = "rgba(13, 148, 136, 0.12)",
+    pill_fg: str = "#0F766E",
     value_size: str = "1.9rem",
 ) -> None:
     """Renderiza una tarjeta KPI homogénea con el sistema visual v0.6.3."""
@@ -127,8 +127,8 @@ def _show_expanded_fleet_history_dialog(df_full: pd.DataFrame) -> None:
     .hist-table thead th {{
         position: sticky;
         top: 0;
-        background: #F9FAFB;
-        color: #4B5563;
+        background: {"#152026" if st.session_state.get("ui_theme") == "dark" else "#F9FAFB"};
+        color: {"#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#4B5563"};
         font-weight: 600;
         text-align: left;
         padding: 9px 11px;
@@ -141,6 +141,8 @@ def _show_expanded_fleet_history_dialog(df_full: pd.DataFrame) -> None:
         border-bottom: 1px solid rgba(156, 163, 175, 0.18);
         vertical-align: top;
         white-space: nowrap;
+        background: {"#0F181C" if st.session_state.get("ui_theme") == "dark" else "transparent"};
+        color: {"#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "inherit"};
     }}
     .hist-table tbody tr:hover {{
         background: rgba(156, 163, 175, 0.06);
@@ -294,16 +296,20 @@ def _render_fleet_history_tab(fleet_history: list[dict[str, Any]]) -> None:
             ),
         )
         fig_bikes.update_layout(
-            height=330,
-            margin=dict(l=12, r=12, t=18, b=46),
+            height=350,
+            margin=dict(l=56, r=16, t=18, b=85),
             xaxis=dict(
                 title="Secuencia de ciclos",
+                title_standoff=10,
+                automargin=False,
                 showgrid=False,
                 tickangle=0,
                 nticks=10,
             ),
             yaxis=dict(
                 title="Bicis",
+                title_standoff=10,
+                automargin=True,
                 range=[0, max(10, int(max_bikes * 1.18))],
                 gridcolor="rgba(156, 163, 175, 0.16)",
                 zeroline=False,
@@ -312,15 +318,16 @@ def _render_fleet_history_tab(fleet_history: list[dict[str, Any]]) -> None:
                 title="",
                 orientation="h",
                 yanchor="top",
-                y=-0.22,
+                y=-0.32,
                 xanchor="center",
                 x=0.5,
                 font=dict(size=12),
             ),
+            font=dict(color="#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#1F2937"),
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bikes, use_container_width=True)
+        st.plotly_chart(fig_bikes, use_container_width=True, theme=None)
 
     with g2:
         st.markdown("#### Evolución de eficiencia (bicis / km)")
@@ -336,14 +343,14 @@ def _render_fleet_history_tab(fleet_history: list[dict[str, Any]]) -> None:
                 x=df_plot["Ciclo"],
                 y=df_plot["Eficiencia (bicis/km)"],
                 mode="lines+markers",
-                line=dict(color="#1B7F3A", width=2.4),
+                line=dict(color="#0F766E", width=2.4),
                 marker=dict(
                     size=8.5,
-                    color="#1B7F3A",
+                    color="#0F766E",
                     line=dict(width=1.2, color="#FFFFFF"),
                 ),
                 fill="tozeroy",
-                fillcolor="rgba(27, 127, 58, 0.07)",
+                fillcolor="rgba(13, 148, 136, 0.07)",
                 customdata=custom_eff_hover,
                 hovertemplate=(
                     "<b>Ciclo %{customdata[0]}</b> · %{customdata[1]}<br>"
@@ -365,16 +372,20 @@ def _render_fleet_history_tab(fleet_history: list[dict[str, Any]]) -> None:
         )
         max_eff = float(df_plot["Eficiencia (bicis/km)"].max()) if not df_plot.empty else 1.5
         fig_eff.update_layout(
-            height=330,
-            margin=dict(l=12, r=12, t=18, b=46),
+            height=350,
+            margin=dict(l=56, r=16, t=18, b=85),
             xaxis=dict(
                 title="Secuencia de ciclos",
+                title_standoff=10,
+                automargin=False,
                 showgrid=False,
                 tickangle=0,
                 nticks=10,
             ),
             yaxis=dict(
                 title="Bicis / km",
+                title_standoff=10,
+                automargin=True,
                 range=[0, max(1.0, round(max_eff * 1.18, 2))],
                 gridcolor="rgba(156, 163, 175, 0.16)",
                 zeroline=False,
@@ -384,15 +395,22 @@ def _render_fleet_history_tab(fleet_history: list[dict[str, Any]]) -> None:
                 title="",
                 orientation="h",
                 yanchor="top",
-                y=-0.22,
+                y=-0.32,
                 xanchor="center",
                 x=0.5,
                 font=dict(size=12),
             ),
+            font=dict(color="#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#1F2937"),
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_eff, use_container_width=True)
+        st.plotly_chart(fig_eff, use_container_width=True, theme=None)
+
+    st.markdown(
+        '<hr style="margin: 1.1rem 0 0.75rem 0; border: none; '
+        'border-top: 1px solid rgba(156, 163, 175, 0.32);" />',
+        unsafe_allow_html=True,
+    )
 
     df_hist_desc = df_hist.iloc[::-1].reset_index(drop=True)
     head_col, exp_col, dl_col = st.columns([3.1, 1.15, 1.35], vertical_alignment="bottom")
@@ -476,8 +494,8 @@ def _show_expanded_llmops_dialog(df_full: pd.DataFrame) -> None:
     .llm-table thead th {{
         position: sticky;
         top: 0;
-        background: #F9FAFB;
-        color: #4B5563;
+        background: {"#152026" if st.session_state.get("ui_theme") == "dark" else "#F9FAFB"};
+        color: {"#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#4B5563"};
         font-weight: 600;
         text-align: left;
         padding: 9px 11px;
@@ -490,6 +508,8 @@ def _show_expanded_llmops_dialog(df_full: pd.DataFrame) -> None:
         border-bottom: 1px solid rgba(156, 163, 175, 0.18);
         vertical-align: top;
         white-space: nowrap;
+        background: {"#0F181C" if st.session_state.get("ui_theme") == "dark" else "transparent"};
+        color: {"#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "inherit"};
     }}
     .llm-table tbody tr:hover {{
         background: rgba(156, 163, 175, 0.06);
@@ -604,8 +624,8 @@ def _render_llmops_tab(agent_decisions: list[dict[str, Any]]) -> None:
             pill_fg="#1D4ED8",
         )
     with c4:
-        fb_bg = "rgba(27, 127, 58, 0.12)" if fallback_rate == 0 else "rgba(220, 38, 38, 0.12)"
-        fb_fg = "#1B7F3A" if fallback_rate == 0 else "#B91C1C"
+        fb_bg = "rgba(13, 148, 136, 0.12)" if fallback_rate == 0 else "rgba(220, 38, 38, 0.12)"
+        fb_fg = "#0F766E" if fallback_rate == 0 else "#B91C1C"
         _render_kpi_card(
             "Tasa de fallback",
             f"{fallback_rate:.1f}%",
@@ -628,14 +648,14 @@ def _render_llmops_tab(agent_decisions: list[dict[str, Any]]) -> None:
         fig_tau = go.Figure()
         fig_tau.add_hrect(y0=0.0, y1=0.35, fillcolor="rgba(220,38,38,0.06)", line_width=0)
         fig_tau.add_hrect(y0=0.35, y1=0.70, fillcolor="rgba(217,119,6,0.06)", line_width=0)
-        fig_tau.add_hrect(y0=0.70, y1=1.0, fillcolor="rgba(27,127,58,0.06)", line_width=0)
+        fig_tau.add_hrect(y0=0.70, y1=1.0, fillcolor="rgba(13,148,136,0.06)", line_width=0)
         fig_tau.add_hline(y=0.35, line_dash="dot", line_width=1, line_color="rgba(107,114,128,0.35)")
         fig_tau.add_hline(y=0.70, line_dash="dot", line_width=1, line_color="rgba(107,114,128,0.35)")
 
         for y_pos, zone_txt, zone_col in (
             (0.175, "Reactivo", "rgba(185, 28, 28, 0.55)"),
             (0.525, "Híbrido", "rgba(180, 83, 9, 0.55)"),
-            (0.85, "Predictivo", "rgba(27, 127, 58, 0.55)"),
+            (0.85, "Predictivo", "rgba(13, 148, 136, 0.55)"),
         ):
             fig_tau.add_annotation(
                 xref="paper",
@@ -667,10 +687,12 @@ def _render_llmops_tab(agent_decisions: list[dict[str, Any]]) -> None:
             )
         )
         fig_tau.update_layout(
-            height=330,
-            margin=dict(l=12, r=12, t=16, b=16),
+            height=350,
+            margin=dict(l=56, r=16, t=16, b=55),
             xaxis=dict(
                 title="Secuencia de decisiones",
+                title_standoff=10,
+                automargin=False,
                 showgrid=False,
                 tickangle=0,
                 nticks=10,
@@ -678,16 +700,19 @@ def _render_llmops_tab(agent_decisions: list[dict[str, Any]]) -> None:
             ),
             yaxis=dict(
                 title="τ_mode",
+                title_standoff=10,
+                automargin=True,
                 range=[-0.04, 1.04],
                 tickvals=[0.0, 0.35, 0.70, 1.0],
                 ticktext=["0.00", "0.35", "0.70", "1.00"],
                 gridcolor="rgba(156, 163, 175, 0.16)",
                 zeroline=False,
             ),
+            font=dict(color="#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#1F2937"),
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_tau, use_container_width=True)
+        st.plotly_chart(fig_tau, use_container_width=True, theme=None)
 
     with g2:
         st.markdown("#### Reparto de regímenes activados")
@@ -718,29 +743,36 @@ def _render_llmops_tab(agent_decisions: list[dict[str, Any]]) -> None:
             marker=dict(line=dict(color="#FFFFFF", width=2)),
         )
         fig_pie.update_layout(
-            height=330,
-            margin=dict(l=10, r=10, t=16, b=42),
+            height=350,
+            margin=dict(l=10, r=10, t=16, b=85),
             showlegend=True,
             legend=dict(
                 orientation="h",
                 yanchor="top",
-                y=-0.04,
+                y=-0.08,
                 xanchor="center",
                 x=0.5,
                 font=dict(size=12.5),
             ),
             annotations=[
                 dict(
-                    text=f"<b>{total_cases}</b><br><span style='font-size:11px;color:#6B7280'>ciclos</span>",
+                    text=f"<b>{total_cases}</b><br><span style='font-size:11px;color:{'#94A3B8' if st.session_state.get('ui_theme') == 'dark' else '#6B7280'}'>ciclos</span>",
                     x=0.5,
                     y=0.5,
-                    font=dict(size=20),
+                    font=dict(size=20, color="#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#1F2937"),
                     showarrow=False,
                 )
             ],
+            font=dict(color="#E2E8F0" if st.session_state.get("ui_theme") == "dark" else "#1F2937"),
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_pie, use_container_width=True)
+        st.plotly_chart(fig_pie, use_container_width=True, theme=None)
+
+    st.markdown(
+        '<hr style="margin: 1.1rem 0 0.75rem 0; border: none; '
+        'border-top: 1px solid rgba(156, 163, 175, 0.32);" />',
+        unsafe_allow_html=True,
+    )
 
     df_llm_show = df_llm.drop(columns=["Es Fallback"]).iloc[::-1].reset_index(drop=True)
     head_col, exp_col, dl_col = st.columns([3.1, 1.15, 1.35], vertical_alignment="bottom")

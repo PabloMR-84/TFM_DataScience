@@ -27,16 +27,18 @@ def _render_kpi_card(
     label: str,
     value: str,
     pill: str,
-    pill_bg: str = "rgba(27, 127, 58, 0.12)",
-    pill_fg: str = "#1B7F3A",
+    pill_bg: str = "rgba(13, 148, 136, 0.12)",
+    pill_fg: str = "#0F766E",
+    pill_title: str = "",
 ) -> None:
+    title_attr = f' title="{pill_title}"' if pill_title else ""
     st.markdown(
         f"""
         <div class="kpi-card">
             <div class="kpi-card-label">{label}</div>
             <div class="kpi-card-value">{value}</div>
             <div class="kpi-card-pill-wrap">
-                <span class="kpi-card-pill" style="background-color: {pill_bg}; color: {pill_fg};">
+                <span class="kpi-card-pill"{title_attr} style="background-color: {pill_bg}; color: {pill_fg};">
                     {pill}
                 </span>
             </div>
@@ -71,7 +73,7 @@ def _style_fleet_summary(df_summary: pd.DataFrame):
                 if col == "Unidad":
                     styles.append("font-weight: 600;")
                 elif col == "Bicis":
-                    styles.append("color: #1B7F3A; font-weight: 600;")
+                    styles.append("color: #0F766E; font-weight: 600;")
                 elif col == "Total (m)":
                     styles.append("font-weight: 600;")
                 elif col in ("Traslado (m)", "Ruta (m)", "Carga"):
@@ -141,13 +143,18 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
         )
     with s4:
         if standby_count > 0:
-            standby_short = ", ".join(format_unit_name(vid) for vid in standby_ids)
+            standby_codes = ", ".join(
+                f"U{vid.replace('VAN_', '', 1)}" if vid.startswith("VAN_") else vid
+                for vid in standby_ids
+            )
+            standby_full = ", ".join(format_unit_name(vid) for vid in standby_ids)
             _render_kpi_card(
                 "Unidades en reserva",
                 f"{standby_count}",
-                f"{standby_short} · En base",
+                f"Base: {standby_codes}",
                 pill_bg="rgba(180, 83, 9, 0.12)",
                 pill_fg="#B45309",
+                pill_title=f"{standby_full} · En base",
             )
         else:
             _render_kpi_card("Unidades en reserva", "0", "Flota completa en calle")
@@ -229,15 +236,30 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
         labels={"value": "Minutos", "variable": "Tramo"},
         color_discrete_map={"Traslado (min)": "#9CA3AF", "Ruta (min)": "#D62728"},
     )
+    is_dark = st.session_state.get("ui_theme") == "dark"
+    chart_font_color = "#E2E8F0" if is_dark else "#1F2937"
+    chart_grid_color = "rgba(148, 163, 184, 0.16)" if is_dark else "rgba(156, 163, 175, 0.22)"
+
     fig_time.add_hline(
         y=90,
         line_dash="dash",
-        line_color="#1F2937",
+        line_color="#94A3B8" if is_dark else "#1F2937",
         annotation_text="Límite ruta operativa (90 min)",
         annotation_position="top right",
+        annotation_font_color=chart_font_color,
     )
-    fig_time.update_layout(height=330, margin=dict(l=20, r=20, t=45, b=20))
-    st.plotly_chart(fig_time, use_container_width=True)
+    fig_time.update_layout(
+        height=330,
+        margin=dict(l=20, r=20, t=45, b=20),
+        paper_bgcolor="#111B20" if is_dark else "rgba(0,0,0,0)",
+        plot_bgcolor="#111B20" if is_dark else "rgba(0,0,0,0)",
+        font=dict(color=chart_font_color),
+        title=dict(font=dict(color=chart_font_color)),
+        legend=dict(font=dict(color=chart_font_color)),
+        xaxis=dict(gridcolor=chart_grid_color, tickfont=dict(color=chart_font_color), title_font=dict(color=chart_font_color)),
+        yaxis=dict(gridcolor=chart_grid_color, tickfont=dict(color=chart_font_color), title_font=dict(color=chart_font_color)),
+    )
+    st.plotly_chart(fig_time, use_container_width=True, theme=None)
 
     st.markdown(
         '<hr style="margin: 0.75rem 0 1rem 0; border: none; border-top: 1px solid rgba(156,163,175,0.3);" />',
@@ -448,9 +470,19 @@ def render_fleet_view(plan: Optional[RoutePlan]) -> None:
     fig_load.add_hline(
         y=VEHICLE_CAPACITY,
         line_dash="dot",
-        line_color="#D62728",
+        line_color="#F87171" if is_dark else "#D62728",
         annotation_text=f"Capacidad máx. ({VEHICLE_CAPACITY})",
         annotation_position="top right",
+        annotation_font_color=chart_font_color,
     )
-    fig_load.update_layout(height=300, margin=dict(l=20, r=20, t=45, b=20))
-    st.plotly_chart(fig_load, use_container_width=True)
+    fig_load.update_layout(
+        height=300,
+        margin=dict(l=20, r=20, t=45, b=20),
+        paper_bgcolor="#111B20" if is_dark else "rgba(0,0,0,0)",
+        plot_bgcolor="#111B20" if is_dark else "rgba(0,0,0,0)",
+        font=dict(color=chart_font_color),
+        title=dict(font=dict(color=chart_font_color)),
+        xaxis=dict(gridcolor=chart_grid_color, tickfont=dict(color=chart_font_color), title_font=dict(color=chart_font_color)),
+        yaxis=dict(gridcolor=chart_grid_color, tickfont=dict(color=chart_font_color), title_font=dict(color=chart_font_color)),
+    )
+    st.plotly_chart(fig_load, use_container_width=True, theme=None)
