@@ -35,7 +35,7 @@ data/
 │   └── zaragoza_drive.graphml  # Grafo viario de Zaragoza cacheado localmente (ignorado en Git)
 ├── fleet/                      # [Versionado en Git] Configuración de plantilla y turnos (40 h)
 │   └── fleet_operators.json    # Conductores titulares/cobertura, cuadrante semanal y PINs de acceso
-├── demo/                       # Paquete precalculado del Modo Demo (manifest.json, rutas, mapas y logs; ignorado)
+├── demo/                       # Paquete precalculado del Modo Demo (descargable en Drive; ignorado en Git)
 ├── silver/                     # Capa Silver: datos limpios, tipados y nodos viarios (regenerable)
 ├── gold/                       # Capa Gold: modelo en estrella, matriz OD y df_gold (regenerable)
 ├── predictions/                # Inferencia batch generada por scripts/predict_model.py (regenerable)
@@ -61,8 +61,10 @@ Almacena las respuestas originales de la API sin alterar su estructura ni imputa
 * **`fleet_operators.json` (Versionado en Git):** Define la plantilla de 18 operarios (titulares y cobertura/correturnos), su asignación a las 6 unidades (`VAN_01`–`VAN_06`) por turno continuo de 8 horas (`WEEKDAY` y `WEEKEND`), el cuadrante semanal de 40 horas (`WEEKLY_ROSTER_40H`) y las claves de acceso de demostración (`OPERATOR_PINS`) consumidas por el panel de Streamlit y los mapas Folium.
 
 ### Paquete del Modo Demo (`data/demo/`)
-Generado localmente mediante `python scripts/build_demo_pack.py` (ignorado en `.gitignore`):
-* Contiene `manifest.json`, las 12 simulaciones precalculadas (`.json` y `.html` para una jornada laborable y un festivo, incluyendo incidencias urbanas), `fleet_history.jsonl` y `demo_agent_decisions.jsonl` aislados para explorar el panel de Streamlit sin credenciales ni consumo de API.
+Ignorado en `.gitignore` por peso de mapas HTML; disponible por dos vías:
+* **Descarga directa (recomendada tras clonar el repositorio):** Descarga el contenido completo desde [Google Drive (`data/demo/`)](https://drive.google.com/drive/folders/14lUzigEd7Uj3w10gJnFT8jx2-6kZwKcL?usp=sharing) y ubícalo en `data/demo/`.
+* **Regeneración local:** Ejecuta `python scripts/build_demo_pack.py`.
+* **Contenido:** `manifest.json`, las 12 simulaciones precalculadas (`.json` y `.html` para una jornada laborable y un festivo, incluyendo incidencias urbanas), `fleet_history.jsonl` y `demo_agent_decisions.jsonl` aislados para explorar el panel de Streamlit sin credenciales ni consumo de API.
 
 ### Capa Silver (`data/silver/`)
 Generada automáticamente por el módulo `src/etl/cleaning.py`. Aplica reglas deterministas de saneamiento sobre la capa Raw:
@@ -115,7 +117,7 @@ Generada automáticamente por `scripts/train_model.py` (salvo `--no-snapshot-dat
   ```bash
   python scripts/run_dispatch.py
   ```
-* **Regeneración del Modo Demo:** La carpeta `data/demo/` está excluida en `.gitignore` y se genera bajo demanda con:
+* **Descarga o regeneración del Modo Demo:** La carpeta `data/demo/` está excluida en `.gitignore`. Puedes descargarla directamente desde [Google Drive](https://drive.google.com/drive/folders/14lUzigEd7Uj3w10gJnFT8jx2-6kZwKcL?usp=sharing) o regenerarla en local con:
   ```bash
   python scripts/build_demo_pack.py
   ```
