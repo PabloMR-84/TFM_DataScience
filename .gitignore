@@ -47,6 +47,9 @@ data/gold_snapshot_ml_20261122/*
 
 # (Nota: data/fleet/fleet_operators.json sí se versiona intencionadamente)
 
+# Paquete de simulaciones del Modo Demo (descargable vía Google Drive)
+data/demo/
+
 # ==============================================================================
 # 3. ARTEFACTOS DE MODELOS (MLOps)
 # ==============================================================================

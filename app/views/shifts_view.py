@@ -51,7 +51,7 @@ SHIFT_GROUPS = ["Todos", "Mañana", "Refuerzo", "Tarde", "Noche"]
 
 # Paleta de roles operativos para la vista de administrador
 ROLE_COLORS = {
-    "TITULAR": "#1B7F3A",    # Verde: titular de unidad
+    "TITULAR": "#0F766E",    # Teal Bizi: titular de unidad
     "COVERAGE": "#2563EB",   # Azul: cobertura en unidad vacante
     "RESERVE": "#6B7280",    # Gris: guardia / reserva en base
 }
@@ -110,9 +110,10 @@ def _render_kpi_card(
     label: str,
     value: str,
     pill: str,
-    pill_bg: str = "rgba(27, 127, 58, 0.12)",
-    pill_fg: str = "#1B7F3A",
+    pill_bg: str = "rgba(13, 148, 136, 0.12)",
+    pill_fg: str = "#0F766E",
     pill_full: Optional[str] = None,
+    value_size: str = "1.9rem",
 ) -> None:
     """Tarjeta KPI compacta con expansión suave al pasar el ratón si hay texto extendido."""
     style_html = ""
@@ -149,7 +150,7 @@ def _render_kpi_card(
         f"{style_html}"
         f'<div class="kpi-card">'
         f'<div class="kpi-card-label">{label}</div>'
-        f'<div class="kpi-card-value" style="font-size:1.9rem;">{value}</div>'
+        f'<div class="kpi-card-value" style="font-size:{value_size};">{value}</div>'
         f'<div class="kpi-card-pill-wrap">{pill_html}</div>'
         f"</div>"
     )
@@ -357,8 +358,8 @@ def _render_my_card_nav_bar(
         entry = operator_schedule.get(d_code)
         is_selected = d_code == current_day
         if entry:
-            bg = "rgba(234, 88, 12, 0.16)" if is_selected else "rgba(27, 127, 58, 0.14)"
-            fg = "#EA580C" if is_selected else "#1B7F3A"
+            bg = "rgba(234, 88, 12, 0.16)" if is_selected else "rgba(13, 148, 136, 0.14)"
+            fg = "#EA580C" if is_selected else "#0F766E"
             border = f"2px solid {fg}" if is_selected else f"1px solid {fg}44"
         else:
             bg = "rgba(234, 88, 12, 0.12)" if is_selected else "rgba(156, 163, 175, 0.10)"
@@ -463,7 +464,7 @@ def _render_unit_24h_bar(
                 )
             else:
                 is_me = bool(current_operator and owner["operator"] == current_operator)
-                bg = "#EA580C" if is_me else "#1B7F3A"
+                bg = "#EA580C" if is_me else "#0F766E"
                 tip = escape(
                     f"{owner['operator']} ({owner['time_range']}) · {h:02d}:00–{(h + 1) % 24:02d}:00"
                 )
@@ -489,7 +490,7 @@ def _render_unit_24h_bar(
             name_txt = f"{escape(e['operator'])}{suffix}"
         else:
             is_me = bool(current_operator and e["operator"] == current_operator)
-            dot_color = "#EA580C" if is_me else "#1B7F3A"
+            dot_color = "#EA580C" if is_me else "#0F766E"
             name_txt = f"<b>{escape(e['operator'])} (Tú)</b>" if is_me else escape(e["operator"])
         legend_items.append(
             f'<span><span style="display:inline-block; width:10px; height:10px; border-radius:3px; '
@@ -596,7 +597,7 @@ def _render_daily_timeline_grid(
             '<span><span style="display:inline-block; width:11px; height:11px; border-radius:3px; '
             'background:#EA580C; vertical-align:middle; margin-right:5px;"></span>Tu turno</span>'
             '<span><span style="display:inline-block; width:11px; height:11px; border-radius:3px; '
-            'background:#1B7F3A; vertical-align:middle; margin-right:5px;"></span>Compañeros</span>'
+            'background:#0F766E; vertical-align:middle; margin-right:5px;"></span>Compañeros</span>'
             "</div>"
         )
 
@@ -615,12 +616,11 @@ def _render_daily_timeline_grid(
             row_bg = ""
         else:
             is_me = bool(current_operator and e["operator"] == current_operator)
-            bar_color = "#EA580C" if is_me else "#1B7F3A"
+            bar_color = "#EA580C" if is_me else "#0F766E"
             op_label = f"<b>⭐ {escape(e['operator'])}</b>" if is_me else escape(e["operator"])
             row_bg = "background:rgba(234,88,12,0.08);" if is_me else ""
 
         unit_txt = escape(e["unit_label"])
-        time_txt = escape(e["time_short"])
 
         cells: list[str] = []
         for h in range(24):
@@ -643,7 +643,7 @@ def _render_daily_timeline_grid(
             f'<td style="padding:6px 10px; font-size:0.84rem; white-space:nowrap; '
             f'border-bottom:1px solid rgba(156,163,175,0.18);">{op_label}</td>'
             f'<td style="padding:6px 8px; font-size:0.80rem; white-space:nowrap; opacity:0.85; '
-            f'border-bottom:1px solid rgba(156,163,175,0.18);">{unit_txt} · {time_txt}</td>'
+            f'border-bottom:1px solid rgba(156,163,175,0.18);">{unit_txt}</td>'
             f'{"".join(cells)}'
             "</tr>"
         )
@@ -679,7 +679,7 @@ def _render_daily_timeline_grid(
                     <th style="text-align:left; padding:8px 10px; font-size:0.80rem;
                                border-bottom:1px solid rgba(156,163,175,0.35);">Operario</th>
                     <th style="text-align:left; padding:8px 8px; font-size:0.80rem;
-                               border-bottom:1px solid rgba(156,163,175,0.35);">Unidad y franja</th>
+                               border-bottom:1px solid rgba(156,163,175,0.35);">Unidad</th>
                     {hour_headers}
                 </tr>
             </thead>
@@ -694,19 +694,25 @@ def _render_daily_timeline_grid(
 
 
 def _style_admin_weekly_summary(df_summary: pd.DataFrame):
-    """Aplica código de colores por rol operativo y jerarquía visual al cuadrante semanal."""
+    """Aplica código de colores por rol operativo y resalta al operario activo (⭐)."""
     day_cols = list(DAY_LABELS.values())
 
     def _style_row(row: pd.Series) -> list[str]:
+        is_me = str(row.get("Operario", "")).startswith("⭐ ")
         styles: list[str] = []
         for col in row.index:
             val = str(row[col])
-            if col == "Operario":
+            sep = "border-left: 2px solid rgba(156, 163, 175, 0.45);" if col == "Sáb" else ""
+            if is_me:
+                if col in day_cols and val == "Libre":
+                    styles.append(f"background-color: rgba(234, 88, 12, 0.08); color: #9CA3AF; {sep}")
+                else:
+                    styles.append(f"background-color: rgba(234, 88, 12, 0.14); font-weight: 700; {sep}")
+            elif col == "Operario":
                 styles.append("font-weight: 600;")
             elif col == "Turno habitual":
                 styles.append("opacity: 0.80;")
             elif col in day_cols:
-                sep = "border-left: 2px solid rgba(156, 163, 175, 0.45);" if col == "Sáb" else ""
                 if val == "Libre":
                     styles.append(f"color: #9CA3AF; {sep}")
                 elif "Reserva" in val:
@@ -721,7 +727,7 @@ def _style_admin_weekly_summary(df_summary: pd.DataFrame):
                     )
                 else:
                     styles.append(
-                        f"background-color: rgba(27, 127, 58, 0.11); color: #1B7F3A; "
+                        f"background-color: rgba(13, 148, 136, 0.11); color: #0F766E; "
                         f"font-weight: 500; {sep}"
                     )
             else:
@@ -746,21 +752,7 @@ def _show_expanded_summary_dialog(df_summary: pd.DataFrame) -> None:
         unsafe_allow_html=True,
     )
 
-    def _highlight_active_operator(row: pd.Series) -> list[str]:
-        is_me = str(row.get("Operario", "")).startswith("⭐ ")
-        style = (
-            "background-color: rgba(234, 88, 12, 0.12); font-weight: 700;"
-            if is_me
-            else ""
-        )
-        return [style] * len(row)
-
-    has_active_op = any(str(v).startswith("⭐ ") for v in df_summary.get("Operario", []))
-    styled_df = (
-        df_summary.style.apply(_highlight_active_operator, axis=1)
-        if has_active_op
-        else _style_admin_weekly_summary(df_summary)
-    )
+    styled_df = _style_admin_weekly_summary(df_summary)
     table_height = min(700, 38 + len(df_summary) * 35)
     st.dataframe(
         styled_df,
@@ -831,7 +823,65 @@ def _render_my_roster_mode(
                     }
                 )
 
-        st.dataframe(pd.DataFrame(week_rows), use_container_width=True, hide_index=True)
+        headers_html = "".join(
+            f'<th style="text-align:left; padding:10px 12px; font-size:0.84rem; '
+            f'border-bottom:1px solid rgba(156,163,175,0.35); opacity:0.8;">{col}</th>'
+            for col in week_rows[0].keys()
+        )
+        body_rows: list[str] = []
+        for row in week_rows:
+            is_off = row["Estado"] == "Descanso"
+            row_style = ' style="background:rgba(156,163,175,0.05); opacity:0.75;"' if is_off else ""
+            cells: list[str] = []
+            for col, val in row.items():
+                val_esc = escape(str(val))
+                if col == "Día":
+                    cell_html = f'<span style="font-weight:600;">{val_esc}</span>'
+                elif col == "Estado":
+                    if not is_off:
+                        cell_html = (
+                            '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+                            'font-size:0.8rem; font-weight:600; background:rgba(13,148,136,0.14); color:#0F766E;">'
+                            f'{val_esc}</span>'
+                        )
+                    else:
+                        cell_html = (
+                            '<span style="display:inline-block; padding:2px 10px; border-radius:999px; '
+                            'font-size:0.8rem; font-weight:600; background:rgba(156,163,175,0.18); color:#6B7280;">'
+                            f'{val_esc}</span>'
+                        )
+                elif col == "Unidad asignada" and not is_off:
+                    if "(Cob.)" in str(val):
+                        cell_html = f'<span style="color:#2563EB; font-weight:600;">{val_esc}</span>'
+                    elif "Reserva" in str(val) or "Guardia" in str(val):
+                        cell_html = f'<span style="color:#B45309; font-weight:600;">{val_esc}</span>'
+                    else:
+                        cell_html = f'<span style="font-weight:600;">{val_esc}</span>'
+                elif col == "Horas":
+                    if not is_off:
+                        cell_html = f'<span style="color:#0F766E; font-weight:600;">{val_esc}</span>'
+                    else:
+                        cell_html = f'<span style="color:#9CA3AF;">{val_esc}</span>'
+                else:
+                    cell_html = val_esc
+
+                cells.append(
+                    f'<td style="padding:10px 12px; font-size:0.88rem; '
+                    f'border-bottom:1px solid rgba(156,163,175,0.2);">{cell_html}</td>'
+                )
+            body_rows.append(f"<tr{row_style}>{''.join(cells)}</tr>")
+
+        st.markdown(
+            f"""
+            <div style="overflow-x:auto; border:1px solid rgba(156,163,175,0.3); border-radius:10px; margin-top:0.35rem;">
+                <table style="width:100%; border-collapse:collapse;">
+                    <thead><tr>{headers_html}</tr></thead>
+                    <tbody>{"".join(body_rows)}</tbody>
+                </table>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         return
 
     # Vista 2: Detalle del día seleccionado (relevos + cobertura + cronograma 24h)
@@ -890,26 +940,40 @@ def _render_my_roster_mode(
 
     start_hh = f"{day_entry['start_hour'] % 24:02d}:00"
     end_hh = f"{day_entry['end_hour'] % 24:02d}:00"
+    crosses_midnight = day_entry["start_hour"] > day_entry["end_hour"]
+
+    handover_in_card = dict(
+        label="Te entrega la unidad" if prev_op else "Recoges la unidad en",
+        value=escape(prev_op["operator"]) if prev_op else "Base Cogullada",
+        pill=f"Relevo a las {start_hh}" if prev_op else f"Salida de base ({start_hh})",
+        value_size="1.6rem",
+    )
+    handover_out_card = dict(
+        label="Te releva al salir" if next_op else "Devuelves la unidad en",
+        value=escape(next_op["operator"]) if next_op else "Base Cogullada",
+        pill=f"Relevo a las {end_hh}" if next_op else f"Fin de turno ({end_hh})",
+        value_size="1.6rem",
+    )
+    first_card, second_card = (
+        (handover_out_card, handover_in_card)
+        if crosses_midnight
+        else (handover_in_card, handover_out_card)
+    )
 
     c1, c2, c3 = st.columns(3)
-    c1.metric(
-        "Te entrega la unidad",
-        prev_op["operator"] if prev_op else "Base Cogullada",
-        f"Relevo a las {start_hh}" if prev_op else f"Salida de base ({start_hh})",
-        delta_color="off",
-    )
-    c2.metric(
-        "Te releva al salir",
-        next_op["operator"] if next_op else "Base Cogullada",
-        f"Relevo a las {end_hh}" if next_op else f"Fin de turno ({end_hh})",
-        delta_color="off",
-    )
-    c3.metric(
-        "Cobertura en tu franja",
-        cov_value,
-        cov_sub,
-        delta_color="off",
-    )
+    with c1:
+        _render_kpi_card(**first_card)
+    with c2:
+        _render_kpi_card(**second_card)
+    with c3:
+        _render_kpi_card(
+            label="Cobertura en tu franja",
+            value=cov_value,
+            pill=cov_sub,
+            value_size="1.6rem",
+        )
+
+    st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)
 
     if day_entry["unit_id"] and same_unit_entries:
         _render_unit_24h_bar(
@@ -999,17 +1063,8 @@ def _render_all_staff_mode(
             ):
                 _show_expanded_summary_dialog(df_summary)
 
-            def _highlight_active_operator(row: pd.Series) -> list[str]:
-                is_me = str(row.get("Operario", "")).startswith("⭐ ")
-                style = (
-                    "background-color: rgba(234, 88, 12, 0.12); font-weight: 700;"
-                    if is_me
-                    else ""
-                )
-                return [style] * len(row)
-
             st.dataframe(
-                df_summary.style.apply(_highlight_active_operator, axis=1),
+                _style_admin_weekly_summary(df_summary),
                 use_container_width=True,
                 hide_index=True,
             )

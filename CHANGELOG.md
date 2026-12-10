@@ -8,6 +8,26 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-10
+
+### Added
+- **Modo Demo interactivo sin credenciales (`app/demo_portal.py`, `scripts/build_demo_pack.py`, `app/login_view.py`, `app/backend.py`):**
+  - Incorporación de la pestaña **🎬 Modo Demo** (configurable mediante `ENABLE_DEMO_MODE`) para explorar las vistas de **Administrador** y **Operario** sobre 12 simulaciones precalculadas en `data/demo/` (jornada laborable y festivo, con cambios de turno, encadenamiento e incidencias urbanas con nota aclaratoria sobre el alcance de $\tau_{\text{mode}}$).
+  - Generador reproducible `scripts/build_demo_pack.py` y cargadores dedicados en `app/backend.py` (`is_demo_mode_enabled`, `load_demo_manifest`, `load_demo_scenario_artifacts`, `load_demo_agent_decisions`).
+- **Navegación persistente ante recargas (`F5`) (`app/sidebar.py`, `app/admin_portal.py`, `app/streamlit_app.py`, `app/demo_portal.py`):** Creación de `render_persistent_tabs()` mediante `st.segmented_control` y `st.query_params["tab"]` en todos los portales, además de persistencia en URL de `role`, `day` y `scen` en el Modo Demo y limpieza completa al cerrar sesión.
+- **Modo oscuro completo y paleta corporativa Bizi Zaragoza (`app/streamlit_app.py`, `app/sidebar.py`, `app/demo_portal.py`, `app/login_view.py`, `.streamlit/config.toml`):**
+  - Activación del selector de tema claro/oscuro (`☀`/`☾`) en la barra lateral y en la esquina superior izquierda de la pantalla de login con estilo unificado.
+  - Diseño de tema claro corporativo **Teal Bizi** (`#0F766E`, sidebar `#EEF6F5` con borde `#D3E6E3`) y tema oscuro pizarra-petróleo (`#0B1114` / `#111B20` / `#152026` con acento `#2DD4BF`), cubriendo tarjetas `.kpi-card`, pestañas segmentadas, alertas, desplegables, campos de contraseña, bloques `st.code`, modales `@st.dialog`, tablas `st.dataframe` y gráficos Plotly (`theme=None`).
+
+### Changed
+- **Refinamiento visual y homogeneización de vistas (`app/views/dispatch_view.py`, `app/views/fleet_view.py`, `app/views/shifts_view.py`, `app/views/audit_view.py`, `app/streamlit_app.py`):**
+  - Sustitución de los 4 `st.metric` de **Mi hoja de ruta** por tarjetas `.kpi-card` homogéneas e incremento del espaciado inferior global (`.block-container`).
+  - Compactación de la píldora de unidades en reserva (`Base: U04, U05, U06`) con *tooltip* completo en `fleet_view.py`.
+  - Extensión del código de color por rol operativo a *Toda la plantilla* del operario, limpieza de la columna `Unidad` en el cronograma de 24 h y orden cronológico + etiquetas dinámicas de base en tarjetas de relevo nocturno (`22:00–06:00`) en `shifts_view.py`.
+  - Ajuste de márgenes de eje Y (`l=56`, `title_standoff=10`), leyendas horizontales y separadores visuales (`<hr>`) en `audit_view.py`.
+  - Texto justificado con partición silábica en español (`lang="es"`, `hyphens: auto`) en la descripción del Modo Demo y avisos de incidencia.
+- **Empaquetado, documentación y control de versiones (`pyproject.toml`, `README.md`, `app/README.md`, `data/README.md`, `.gitignore`, `CHANGELOG.md`):** Actualización a versión `0.6.5`, exclusión de `data/demo/` en `.gitignore` y sincronización de la documentación.
+
 ## [0.6.4] - 2026-12-09
 
 ### Added

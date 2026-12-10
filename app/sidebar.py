@@ -30,12 +30,21 @@ def render_operator_sidebar(
                 st.session_state["ui_theme"] = "light"
                 st.rerun()
         with col_dark:
-            with st.popover(
+            if st.button(
                 "☾",
-                help="Tema oscuro (próximamente)",
+                key="btn_theme_dark",
+                help="Tema oscuro",
+                type="primary" if current_theme == "dark" else "secondary",
                 use_container_width=True,
             ):
-                st.markdown("🌙 **Modo oscuro no disponible todavía.**  \n¡Próximamente!")
+                st.session_state["ui_theme"] = "dark"
+                st.rerun()
+            # with st.popover(
+            #     "☾",
+            #     help="Tema oscuro",
+            #     use_container_width=True,
+            # ):
+            #     st.markdown("🌙 **Modo oscuro no disponible todavía.**  \n¡Próximamente!")
 
         st.title("🚲 SmartRebalance ZGZ")
         st.caption("Panel operativo · Bizi Zaragoza")
@@ -139,6 +148,7 @@ def render_operator_sidebar(
             st.session_state.pop("auth_role", None)
             st.session_state.pop("auth_user", None)
             st.query_params.pop("session", None)
+            st.query_params.pop("tab", None)
             st.rerun()
         
     return {
@@ -156,3 +166,42 @@ def render_operator_sidebar(
         "use_shift_schedule": True,
         "enable_cascade": True,
     }
+
+def render_persistent_tabs(
+    tabs: dict[str, str],
+    key: str = "main_nav_tab",
+    query_param: str = "tab",
+) -> str:
+    """Barra de pestañas persistente ante recargas (F5) mediante st.query_params."""
+    valid_keys = list(tabs.keys())
+    default_key = valid_keys[0]
+
+    # 1. Inicializar desde la URL si el valor es válido para el rol actual
+    url_val = st.query_params.get(query_param)
+    if key not in st.session_state:
+        st.session_state[key] = url_val if url_val in valid_keys else default_key
+    elif st.session_state[key] not in valid_keys:
+        st.session_state[key] = default_key
+
+    # 2. Renderizar barra de pestañas
+    selected = st.segmented_control(
+        "Navegación principal",
+        options=valid_keys,
+        format_func=lambda k: tabs[k],
+        default=st.session_state[key],
+        label_visibility="collapsed",
+        key=f"{key}_seg",
+    )
+    if selected in valid_keys:
+        st.session_state[key] = selected
+
+    active = st.session_state[key]
+    if st.query_params.get(query_param) != active:
+        st.query_params[query_param] = active
+
+    st.markdown(
+        '<hr style="margin: 0.35rem 0 0.85rem 0; border: none; '
+        'border-top: 1px solid rgba(156,163,175,0.3);" />',
+        unsafe_allow_html=True,
+    )
+    return active
